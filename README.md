@@ -384,6 +384,8 @@ uv run streamlit run app/streamlit_app.py              # the demo app
 uv run pytest                                          # tests; those that need map data skip without it
 ```
 
+**In a container.** To host the app always on with small limits, switch it to full power for a demo and show it to others without opening a port, run it with Docker: [docs/docker.md](docs/docker.md) (`docker compose build`, then `docker compose up -d`).
+
 The map data comes from OpenStreetMap through two public services: place names are looked up at
 `nominatim.openstreetmap.org`, and features are downloaded from an Overpass server. The default Overpass server
 is the public mirror `https://maps.mail.ru/osm/tools/overpass/api` (the main instance is often at capacity). To

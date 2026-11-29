@@ -1,0 +1,10 @@
+# Demo mode: the same container with every CPU and every solver thread (docs/docker.md, "Demo mode").
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d     switch on (the container restarts in seconds;
+#                                                                 solved plans stay in the cache volume)
+#   docker compose up -d                                          back to the small limits
+services:
+  app:
+    environment:
+      DCOPT_THREADS: "0"     # 0: the solver's default, every core it sees
+    cpus: "0"                # 0: no CPU limit
+    mem_limit: 16g

@@ -1,0 +1,19 @@
+# Kept out of the image: secrets, solver licences, downloaded and generated data, local tools.
+# The data lives in the compose volumes (docs/docker.md).
+*.lic
+.env
+.env.*
+data/cache
+data/raw
+out
+results
+research_notes
+slides
+.venv
+.git
+.github
+**/__pycache__
+.pytest_cache
+.ruff_cache
+docs/img
+*:Zone.Identifier

@@ -1,0 +1,17 @@
+# Optional: Gurobi in place of HiGHS for theme 1's model v2 and the renewable-matching page (the other
+# pages always use HiGHS through scipy). Read docs/docker.md, "Gurobi", first: the licence's terms,
+# single-use licences and thread limits, and the published numbers, which come from HiGHS.
+#
+#   HEATX_EXTRAS=gurobi docker compose build
+#   GRB_LICENSE_FILE_HOST=/etc/heatx/gurobi.lic \
+#     docker compose -f compose.yaml -f compose.gurobi.yaml up -d
+#
+# The licence file must be readable by the container's user (uid 10001), for example
+#   sudo install -m 0440 -o root -g 10001 ~/gurobi.lic /etc/heatx/gurobi.lic
+services:
+  app:
+    environment:
+      DCOPT_SOLVER: gurobi
+      GRB_LICENSE_FILE: /run/heatx/gurobi.lic
+    volumes:
+      - ${GRB_LICENSE_FILE_HOST:?set GRB_LICENSE_FILE_HOST to the licence file on this machine}:/run/heatx/gurobi.lic:ro

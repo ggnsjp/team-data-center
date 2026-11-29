@@ -386,6 +386,8 @@ uv run streamlit run app/streamlit_app.py              # デモアプリ
 uv run pytest                                          # テスト（地図データが必要なものは、データがなければスキップ）
 ```
 
+**コンテナで動かす。** 小さな上限つきで常時動かし、デモのときだけ全力に切り替え、ポートを開けずにほかの人に見せるには、Dockerで動かします。手順は [docs/docker.ja.md](docs/docker.ja.md) にあります（`docker compose build` のあと `docker compose up -d`）。
+
 地図データは、OpenStreetMapの2つの公開サービスから取得します。地名の検索は `nominatim.openstreetmap.org`、地物のダウンロードはOverpassサーバーです。Overpassサーバーの既定は公開ミラーの `https://maps.mail.ru/osm/tools/overpass/api` です（本家は混雑で応答しないことが多いため）。別のサーバーを使うには `OVERPASS_URL` を設定します（例：`OVERPASS_URL=https://overpass-api.de/api`）。地図データを取得するスクリプトは、すべてこの設定を読みます。
 
 **実験**

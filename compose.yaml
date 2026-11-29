@@ -1,0 +1,75 @@
+# The app on one machine, always on, with small limits. It is reachable only from this machine
+# (http://127.0.0.1:8501); showing it to others goes through a tunnel or a VPN, never an open port.
+# Every setting is explained in docs/docker.md.
+#
+#   docker compose build                                        build the image
+#   docker compose run --rm --entrypoint sh tools deploy/prepare-data.sh   prepare the data once (about 30 min)
+#   docker compose up -d                                        run it, always on
+#   docker compose -f compose.yaml -f compose.demo.yaml up -d   demo mode: every CPU and thread
+#   docker compose down                                         stop (the data stays in the volumes)
+
+name: heatx
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-volumes: &volumes
+  - cache:/app/data/cache
+  - raw:/app/data/raw
+  - out:/app/out
+  - results:/app/results
+
+services:
+  app:
+    <<: *hardening
+    build:
+      context: .
+      args:
+        EXTRAS: ${HEATX_EXTRAS:-}
+    image: team-data-center:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HEATX_PORT:-8501}:8501"
+    environment:
+      DCOPT_SOLVER: highs
+      DCOPT_THREADS: "2"
+      HEATX_PUBLIC_HOSTS: ${HEATX_PUBLIC_HOSTS:-}
+    env_file:
+      # keys for the question box (LLM_API_KEY, LLM_BASE_URL, LLM_MODEL): a mode-600 file outside the repository
+      - path: ${HEATX_ENV_FILE:-/dev/null}
+        required: false
+    volumes: *volumes
+    tmpfs:
+      - /tmp:size=512m
+    cpus: "2"
+    mem_limit: 4g
+    pids_limit: 512
+
+  tools:
+    # one-off jobs in the same image: fetch the map data, run the exports and the experiments.
+    # No CPU limit, no published port. Run with: docker compose run --rm tools scripts/<script>.py ...
+    <<: *hardening
+    image: team-data-center:local
+    profiles: [tools]
+    entrypoint: ["python"]
+    environment:
+      DCOPT_SOLVER: highs
+      DCOPT_THREADS: "0"
+    volumes: *volumes
+    tmpfs:
+      - /tmp:size=2g
+    mem_limit: 16g
+
+volumes:
+  cache: {}
+  raw: {}
+  out: {}
+  results: {}
