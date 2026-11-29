@@ -189,7 +189,7 @@ The model compares waste heat with today's kerosene boilers only. It does not ye
 
 ## 6. Next
 
-- Let the optimization choose per user among waste heat, ground heat and, where a resource is known, hot water.
+- Let the optimization choose per user among waste heat, ground heat and, where a resource is known, hot water. The first version is theme 5: the network against each user's own air-source or ground-source heat pump ([heat-alternatives.md](heat-alternatives.md)).
 - Unit costs of boreholes and wells in Hokkaido, from quotes.
 - Seasonal storage of summer waste heat in the ground or in an aquifer.
 - Needs above 60 °C, split out as on the exergy page.

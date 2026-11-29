@@ -20,7 +20,7 @@ We took the idea starter **"Warm Ishikari"**: a matchmaker and calculator for da
 - **Their heat is wasted while fuel is burned next door.** The waste heat of air-cooled servers (about 25–40 °C [16, 17]) is mostly released. Meanwhile, nearby greenhouses, pools, baths and snow melting burn kerosene, which cost 156.8 yen/L in Hokkaido in the government survey of 16 November 2026 [11].
 - **Rules elsewhere already require reuse.** In the EU, data centers above 1 MW must use their waste heat unless a cost-benefit analysis shows it is not feasible [13]. We found no such rule in Japan [14].
 
-## Four research themes
+## Five research themes
 
 | | Question | Method | Status |
 |---|---|---|---|
@@ -28,6 +28,7 @@ We took the idea starter **"Warm Ishikari"**: a matchmaker and calculator for da
 | 2. Grid hosting capacity | How much data-center and heat-pump load can each grid location take? | AC optimal power flow with convex (SDP/SOCP) relaxations: certified upper bounds plus feasible points [37–47, 59–64] | Method and app page; checked on benchmark systems |
 | 3. Siting | Where should the next data center go? | Facility location using the results of themes 1 and 2 [48–52] | First screen: heat value by site, distance to the grid, app page |
 | 4. Renewable matching | How much of a data center's electricity is renewable in the 30 minutes it is used, and what changes on the grid? | Counting on the area's 30-minute supply and demand records; a linear program for the cheapest contract and battery [66–71] | First version: two fiscal years of records, app page |
+| 5. Heat sources compared | For each user, is data-center heat better than its own air-source or ground-source heat pump, a well, steam from a power plant, or hot water from a distant field? | Theme 1's network model with a per-user choice of source, on one cost basis | First version: the network against each user's own heat pump |
 
 ## Results so far (theme 1)
 
@@ -104,7 +105,7 @@ What exergy is, the definitions, a worked example, the limits and the references
 
 A question that is often asked is whether heat from the ground would not serve better than waste heat. Hot geothermal water is better heat, since it needs no heat pump, but it has to be piped from where the geology has it, and how far heat can be carried is a matter of cost [79]. With the model's own pipe costs, a line that carries hot water to the plan's 13 users costs 2,704 M yen per 10 km and loses, per 10 km, 17 % of the heat it delivers. At 7.0 km the line alone costs as much as the plan's whole network, and what hot water saves on heat pumps pays for 4.3 km of it. The nearest hot resource that a source names, in the mountains south-west of Sapporo, lies about 26 to 30 km from the data centers in a straight line; a survey for a geothermal power station there was suspended in 2014, after tests on its survey wells gave less steam than assumed [80]. Shallow ground heat is under every building and needs no network, but the ground is at about 10 °C in Hokkaido [81], so every use needs a heat pump: for the plan's deliveries, 2.4 times the electricity of the loop.
 
-Wells, exploration and ground loops are not costed, and a line large enough for a whole city, which costs far less per unit of heat, is not assessed. So this does not say which source is cheaper, and no source is better everywhere. The tables, the sources and the limits: [docs/ground-heat.md](docs/ground-heat.md). Run: `uv run python scripts/ground_heat.py`.
+Wells, exploration and ground loops are not costed, and a line large enough for a whole city, which costs far less per unit of heat, is not assessed. So this does not say which source is cheaper, and no source is better everywhere. The tables, the sources and the limits: [docs/ground-heat.md](docs/ground-heat.md). Run: `uv run python scripts/ground_heat.py`. Theme 5 now lets the model choose for each user between the network and the user's own heat pump (below).
 
 ### CO₂: the plan pays for itself, and a subsidy moves it more than a carbon price
 
@@ -268,6 +269,22 @@ A data center can say that it runs on renewable electricity because, over a year
 Studies that model how other investment responds find that matching by the year changes a system's emissions little, while matching by the hour lowers them at a higher cost [68, 69]. The replay here keeps everything else as recorded and cannot show that response.
 
 The app's *Renewable matching* page lets you set the load, the contract, a battery and the share of work that can move within the day, and solves a linear program for the cheapest contract and battery that reach a target match (prices from [70, 71]). Formulation, inputs and limits: [docs/formulations/matching.md](docs/formulations/matching.md).
+
+## Results so far (theme 5)
+
+> **Model estimates, first version.** The performance of the users' own heat pumps rests on two field measurements, each of one building; costs and several sites are assumptions.
+
+Theme 1 values the network against kerosene. Theme 5 asks what each user could do instead, and lets the optimization choose, user by user, in theme 1's own model: the network, the user's own air-source or ground-source heat pump, or kerosene. The users, the demand and the economic rules are theme 1's.
+
+- **Theme 1 is reproduced** by theme 5's solver with the users' own heat pumps switched off: 93.8 M yen a year, 13 users, 7.8 km.
+- **Against the best the users could do without it, the network is worth 9 to 38 M yen a year**, over three electricity tariffs and two heat-pump performances.
+  - Under theme 1's own price assumption (25 yen/kWh, no basic charge), with theme 1's heat-pump rule applied to outdoor air, an air-source heat pump in each building would save more in total than the network: 176 against 94 M yen a year.
+  - Under the high-voltage tariff with its basic charge, and with air-source heat pumps as measured in a Hokkaido office, no user buys its own heat pump. The network serves 7 users for 80.6 M yen a year.
+- **For theme 1's 13 users, the network's heat costs the least or the same in every case**: 10.3 to 11.6 yen per kWh, against 10.3 to 19.3 for their own air-source heat pumps and 16.5 for kerosene.
+- **Ground-source heat pumps are never chosen**: their boreholes cost more than the electricity they save.
+- **The network's lead rests on the two assumed sites that take its 30 °C heat directly**, the fish farm and the road heating.
+
+Wells, steam from a power plant and hot water from a distant field come next. The model, every input with its source, the results and the limits: [docs/heat-alternatives.md](docs/heat-alternatives.md). Run: `uv run python experiments/heat_alternatives/run.py`.
 
 ## The GX overlay
 

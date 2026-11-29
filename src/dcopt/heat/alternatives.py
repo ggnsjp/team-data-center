@@ -31,8 +31,8 @@ Heat pumps, one rule for all. COP = min(cap, eta x T_hot / (T_hot - (T_source - 
 1's rule (Params.carnot_cop), with the source at the loop (30 C), the ground (10 C) or the month's
 outdoor air. PERFORMANCE holds two values of eta for the stand-alone heat pumps: theme 1's 0.5
 ("rule"), and values calibrated to the two Hokkaido field measurements found ("field": an air-source
-unit at a daily COP of 2.2 at -5 C, defrost included; a ground-source system at 2.8 with its
-circulation pumps). The network's heat pumps keep theme 1's rule in both, and theme 1 counts no
+unit at a COP of 2.2 at -5 C, defrost included; a ground-source system at 2.8 with its circulation
+pumps). The network's heat pumps keep theme 1's rule in both, and theme 1 counts no
 pumping on the loop, so the "field" case leans toward the network. Sources and limits:
 docs/heat-alternatives.md.
 
@@ -85,8 +85,12 @@ FUEL_ADJ_YEN_KWH = 0.68          # high voltage, December 2026 (URL["fuel_adj"])
 LEVY_YEN_KWH = 4.18              # renewable-energy levy, bills of May 2026 to April 2027 (URL["tariff"])
 
 # Field calibration of the stand-alone heat pumps (docs/heat-alternatives.md)
-AIR_FIELD = (2.2, -5.0, 45.0)    # COP 2.2 at a daily mean of -5 C (HRO report 457, fig. 5), taken at a 45 C supply
-GROUND_FIELD = (2.8, 45.0)       # system COP about 2.8 with circulation pumps, 35-45 C supply (NEDO, Sapporo office)
+# an air-source unit: COP 2.2 at a day's mean outdoor temperature of -5 C on the report's fitted line (HRO report
+# 457, fig. 5; defrost included), taken at a 45 C supply
+AIR_FIELD = (2.2, -5.0, 45.0)
+# a ground-source system: COP about 2.8 with its circulation pumps over one heating season (NEDO, Sapporo office),
+# taken at 45 C, the highest supply temperature tested there
+GROUND_FIELD = (2.8, 45.0)
 DESIGN_DAY_C = -8.8              # mean of each year's lowest daily mean temperature, Sapporo 1991-2020 (data/jma)
 BORE_W_PER_M = 40.0              # heat extracted per metre of borehole, "40w/m 程度" (URL["moe_ground"])
 BORE_YEN_M = 15_000.0            # double-U borehole, the cost assumed in a Hokkaido project (URL["nedo_gshp"])
