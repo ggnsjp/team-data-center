@@ -417,6 +417,7 @@ uv run pytest                                          # テスト（地図デ�
 - 気象年、札幌の50年分の気象：`uv run python experiments/weather_years/run.py ambient both --bound`（`--decided` で接続管の太さを決定変数に）
 - 入力を公表値の範囲の端に動かす：`uv run python experiments/input_sensitivity/run.py --workers 6`（約10分）
 - 計画の導管そのものの熱損失：`uv run python scripts/export_heat_network_v2.py` のあと `uv run python experiments/heat_loss_check/run.py`
+- モデル v3 の第1段階、熱損失を引いた管ごとに数える：`uv run python experiments/heat_loss_model/run.py`
 - テーマ1の全体モデルでのHiGHSとGurobiの比較：`uv run python experiments/solver_compare/run.py`（Gurobiは任意。なければ `--solvers highs`）
 - テーマ2、大域ソルバーによる照合（Gurobiは任意）：`uv run --extra gurobi python experiments/grid_global/run.py --download`
 

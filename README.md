@@ -419,6 +419,7 @@ downloads map data reads it.
 - Weather years, 50 years of Sapporo weather: `uv run python experiments/weather_years/run.py ambient both --bound` (`--decided` makes the connection size a decision)
 - Inputs moved to the ends of their published ranges: `uv run python experiments/input_sensitivity/run.py --workers 6` (about ten minutes)
 - Heat loss of the plans' own pipes: `uv run python scripts/export_heat_network_v2.py`, then `uv run python experiments/heat_loss_check/run.py`
+- Model v3, step A, the heat loss charged per built pipe: `uv run python experiments/heat_loss_model/run.py`
 - HiGHS against Gurobi on the full theme-1 model: `uv run python experiments/solver_compare/run.py` (Gurobi is optional; without it, `--solvers highs`)
 - Theme 2, the global-solver cross-check (Gurobi is optional): `uv run --extra gurobi python experiments/grid_global/run.py --download`
 

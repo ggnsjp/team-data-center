@@ -417,6 +417,6 @@ The carbon prices and subsidy rates are scenarios. They do not state how an actu
 
 - **Monthly energy balances.** The model has no hourly operation, no storage and no pumping energy. Peaks enter only through $P_u$, $\alpha$ and the duration curve.
 - **Deliverable capacity is not tied to the built pipes.** $c_u$ comes from $\alpha$ times the scenario set's design peak — the same for every build — and pipe sizes gate connectivity all-or-nothing. With demand-side uncertainty (the weather years) this makes plans built on different-sized scenario sets incomparable: the 50-year experiment shows the signature (see the weather-years section in [heat.md](heat.md)). The fix ties the deliverable cap to the built pipe size (a per-user path bottleneck).
-- **Heat loss.** Losses are a flat share $\lambda$. A length-, size- and temperature-dependent loss, fixed per built pipe, is the next step.
+- **Heat loss.** The published numbers take losses as a flat share $\lambda$. Model v3, step A (`loss_model="pipe"`, see [heat.md](heat.md#version-3-in-progress)), charges every built pipe its own loss by length, size, insulation and the month's ground temperature. The flat share then stays only as the sizing margin, until step B sizes the pipes from hourly loads.
 - **Positions.** Two data-center positions are approximate and one is a placeholder. Several users are assumed sites.
 - **Assumed parameters.** The peak factors, supply temperatures, velocities, the pipe-cost line and the heat-pump cost at the users are assumptions to be checked with experts and data.
