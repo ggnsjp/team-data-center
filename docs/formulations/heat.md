@@ -243,6 +243,40 @@ What the tables say:
 
 Run: `uv run python experiments/heat_policy/run.py` (HiGHS, about 12 minutes on 8 processes); `DCOPT_SOLVER=gurobi DCOPT_THREADS=4 uv run python experiments/heat_policy/run.py --workers 3 --polish 300` for the first table. The runs behind the tables were made on 2026-11-25.
 
+## Version 3 (in progress)
+
+Version 3 works through the limitations listed in [heat-model.md](heat-model.md#13-limitations), one step at a time. Each step is an option of `Params` and is off by default, so every number above stays as published.
+
+### Step A: heat loss per built pipe (`loss_model="pipe"`)
+
+Version 2 takes the network's loss as a flat share of the heat delivered (2 % for the ambient loop, 8 % for the central network). A buried pipe loses heat according to its length, its insulation and the temperatures, whatever it carries. Step A charges every built pipe its own loss, month by month.
+
+**Loss of a built link.** For link $e$ of length $\ell_e$ built with size $k$, in month $t$ of $h_t$ hours:
+```math
+L_{ekt} = U_k\,(\bar\theta - \theta_t)\,\ell_e\,h_t\,/\,10^6 \quad \text{MWh}
+```
+- $U_k$: heat transfer coefficient of both pipes of size $k$, W/(m K), from the Planungshandbuch Thermische Netze (EnergieSchweiz, 2025, tables 10.1 and 10.2). The default is two single pipes in insulation series 2, the middle of the published tables.
+- $\bar\theta$: the mean water temperature, 25 °C for the 30/20 °C ambient loop and 45 °C for the 60/30 °C central network.
+- $\theta_t$: the ground temperature at 1.2 m in the middle of month $t$, from the yearly wave measured at the Sapporo observatory (Yakuwa, 1940).
+- The coefficients and the ground temperature are those of `dcopt.heat.loss` (`experiments/heat_loss_check` used them to check the flat shares).
+
+**Who makes up the loss.** The data center whose users run on the link.
+- $u_{ed} \in [0,1]$: link $e$ is part of data center $d$'s network: $\sum_k (g_{u,e,k}^{\rightarrow} + g_{u,e,k}^{\leftarrow}) - u_{ed} + z_{ud} \le 1$ for every user $u$, link $e$ and data center $d$.
+- $l_{edt} \ge 0$: MWh lost on $e$ in month $t$ and charged to $d$: $\sum_k L_{ekt}\,y_{ek} + M_{et}\,u_{ed} - l_{edt} \le M_{et}$, where $M_{et} = \max_k L_{ekt}$.
+- Waste heat: $\sum_u r_u\,s_{udt\omega} + \omega_L \sum_e l_{edt} \le W_{dt\omega}$. The loss term appears only in the scenarios where $d$ has waste heat, because a network with no heat is not kept warm.
+  - $\omega_L = 1$ for the ambient loop, whose heat is waste heat.
+  - $\omega_L = 1 - 1/\mathrm{COP}$ for the central network, whose heat pump makes up the loss.
+- Objective: for the central network, each MWh lost costs the central heat pump's electricity, $1/\mathrm{COP}$ MWh at the electricity price (plus the carbon price times the grid factor when one is set), in the scenarios where $d$ runs.
+- A link used by two data centers' users is charged to both, which errs on the safe side.
+- $r_u$ and the electricity per MWh delivered no longer carry the flat share. The flat share stays only as the sizing margin of $q_u$. Step B will size the pipes from hourly loads on design days.
+
+**Checks** (`tests/test_heat_pipe_loss.py`).
+- With every $L$ set to zero, the model gives the same plan and value as version 2 with no loss.
+- One link by hand: the loss and its cost match the formula above.
+- A data center with no IT load in a scenario is charged no loss there, and the model stays feasible.
+
+**Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links) the rows grow from 20,446 to 58,142 and the LP relaxation from 1.7 s to 4.6 s (HiGHS, 2 threads).
+
 ## Open questions
 
 - What are the temperature and the recoverable share of waste heat for each cooling type in the Ishikari data centers?
