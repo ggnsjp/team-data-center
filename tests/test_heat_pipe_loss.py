@@ -60,8 +60,10 @@ def test_ambient_losses_take_waste_heat_not_electricity():
     assert plan.connected == [0]
     assert np.all(plan.loss > 0)
     assert np.all(plan.loss_cost == 0)
+    # the data center makes up at least the loss of the pipes kept warm, from its waste heat
+    assert np.all(plan.loss_dc.sum(axis=0).T >= plan.loss_wt - 1e-6)
     users = np.einsum("udtw,u->dtw", plan.s, plan.ud.r)
-    assert np.allclose(plan.waste_used() - users, plan.loss_dc[:, :, None])
+    assert np.allclose(plan.waste_used() - users, plan.loss_dc)
     plan_ok(plan)
 
 
@@ -75,10 +77,28 @@ def test_a_data_center_that_does_not_run_is_charged_no_loss():
     assert sorted(plan.connected) == [0, 1]
     assert list(plan.assign) == [0, 1]
     assert not plan.runs[1, 0] and plan.runs[1, 1]
+    assert plan.loss_dc[1, :, 0].sum() == 0.0
     lo, hi = plan.loss
-    assert lo == pytest.approx(plan.loss_dc[0].sum())
-    assert hi == pytest.approx(plan.loss_dc.sum())
+    assert hi == pytest.approx(plan.loss_net.sum())                # both networks kept warm
     assert hi > lo > 0
+    assert np.allclose(plan.loss_dc.sum(axis=(0, 1)), plan.loss)    # made up once, nothing more (it costs)
+    plan_ok(plan)
+
+
+def test_a_trunk_two_data_centers_share_is_counted_once():
+    """Data center B reaches its user only through A's trunk (A-j). Each data center can heat one of
+    the two hospitals, so both run on the trunk; its loss is made up once, not once per data center."""
+    inst = instance([(0, 0), (0, 50)],
+                    [("j", "public", (1000, 0), 50.0), ("h1", "hospital", (2000, 0), 3000.0),
+                     ("h2", "hospital", (2000, 300), 3000.0)],
+                    it=[{"low": 1.0, "high": 1.0}, {"low": 1.0, "high": 1.0}])
+    edges = [(0, 1), (0, 2), (2, 3), (2, 4)]                       # A-B, A-j, j-h1, j-h2
+    plan = solve(inst, Params(mode="central", loss_model="pipe", **EXACT), SCENS, edges=edges)
+    assert {int(plan.assign[1]), int(plan.assign[2])} == {0, 1}    # one hospital per data center
+    trunk = plan.E.index((0, 2))
+    assert (plan.g[1:, trunk] + plan.g[1:, trunk + len(plan.E)] > 0.5).all()   # both on A-j
+    assert np.allclose(plan.loss, plan.loss_net.sum())               # every built link counted once
+    assert np.allclose(plan.loss_dc.sum(axis=(0, 1)), plan.loss)
     plan_ok(plan)
 
 

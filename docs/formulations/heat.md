@@ -260,22 +260,25 @@ L_{ekt} = U_k\,(\bar\theta - \theta_t)\,\ell_e\,h_t\,/\,10^6 \quad \text{MWh}
 - $\theta_t$: the ground temperature at 1.2 m in the middle of month $t$, from the yearly wave measured at the Sapporo observatory (Yakuwa, 1940).
 - The coefficients and the ground temperature are those of `dcopt.heat.loss` (`experiments/heat_loss_check` used them to check the flat shares).
 
-**Who makes up the loss.** The data center whose users run on the link.
+**Who makes up the loss.** The data centers whose users run on the link, among those that run in the scenario. $R_\omega$ is the set of data centers with waste heat in scenario $\omega$; a network with no heat is not kept warm.
 - $u_{ed} \in [0,1]$: link $e$ is part of data center $d$'s network: $\sum_k (g_{u,e,k}^{\rightarrow} + g_{u,e,k}^{\leftarrow}) - u_{ed} + z_{ud} \le 1$ for every user $u$, link $e$ and data center $d$.
-- $l_{edt} \ge 0$: MWh lost on $e$ in month $t$ and charged to $d$: $\sum_k L_{ekt}\,y_{ek} + M_{et}\,u_{ed} - l_{edt} \le M_{et}$, where $M_{et} = \max_k L_{ekt}$.
-- Waste heat: $\sum_u r_u\,s_{udt\omega} + \omega_L \sum_e l_{edt} \le W_{dt\omega}$. The loss term appears only in the scenarios where $d$ has waste heat, because a network with no heat is not kept warm.
+- $l_{edt\omega} \ge 0$: MWh of the loss of $e$ in month $t$ of scenario $\omega$ made up by $d \in R_\omega$ (fixed at 0 for the others).
+- Kept warm: $\sum_k L_{ekt}\,y_{ek} + M_{et}\,u_{ed} - \sum_{d' \in R_\omega} l_{ed't\omega} \le M_{et}$ for every $d \in R_\omega$, where $M_{et} = \max_k L_{ekt}$. If a running data center's users use $e$, the running data centers together make up its loss once, split as the model chooses. A trunk that two data centers share is counted once.
+- Only on its own network: $l_{edt\omega} \le M_{et}\,u_{ed}$.
+- Waste heat: $\sum_u r_u\,s_{udt\omega} + \omega_L \sum_e l_{edt\omega} \le W_{dt\omega}$.
   - $\omega_L = 1$ for the ambient loop, whose heat is waste heat.
   - $\omega_L = 1 - 1/\mathrm{COP}$ for the central network, whose heat pump makes up the loss.
-- Objective: for the central network, each MWh lost costs the central heat pump's electricity, $1/\mathrm{COP}$ MWh at the electricity price (plus the carbon price times the grid factor when one is set), in the scenarios where $d$ runs.
-- A link used by two data centers' users is charged to both, which errs on the safe side.
+- Objective: for the central network, each MWh made up costs the central heat pump's electricity, $1/\mathrm{COP}$ MWh at the electricity price (plus the carbon price times the grid factor when one is set).
 - $r_u$ and the electricity per MWh delivered no longer carry the flat share. The flat share stays only as the sizing margin of $q_u$. Step B will size the pipes from hourly loads on design days.
+- Not modelled: in the ambient loop a loss also lowers the water temperature that reaches the users' heat pumps, and so their COP; step A counts only the energy.
 
 **Checks** (`tests/test_heat_pipe_loss.py`).
 - With every $L$ set to zero, the model gives the same plan and value as version 2 with no loss.
 - One link by hand: the loss and its cost match the formula above.
-- A data center with no IT load in a scenario is charged no loss there, and the model stays feasible.
+- A data center with no IT load in a scenario makes up no loss there, and the model stays feasible.
+- A trunk that two data centers' users share is counted once.
 
-**Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links) the rows grow from 20,446 to 58,142 and the LP relaxation from 1.7 s to 4.6 s (HiGHS, 2 threads).
+**Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links, 4 scenarios) the rows grow from 20,446 to 101,918 and the nonzeros from 137,524 to 605,684; the LP relaxation takes 9.1 s instead of 1.7 s (HiGHS 1.16, on a laptop).
 
 ## Open questions
 
