@@ -332,9 +332,15 @@ ITEMS: list[Item] = [
           "temperature - ground temperature)). With published coefficients and Sapporo's ground temperature, the published "
           "plan's own pipes lose 2.7 to 4.5 % of the heat delivered (ambient loop) and 6.2 to 10.6 % (central network)"),
          ("低温ループは公表値より低い、集中方式は範囲内", "ambient loop: below the published range; central network: inside"),
-         ("低温ループを3.7〜4.5 %にすると純便益は93.8から92.0（百万円/年）。排熱が余っているので影響は小さい",
+         ("低温ループを3.7〜4.5 %にすると純便益は93.8から92.0（百万円/年）。排熱が余っているので影響は小さい。"
+          "モデル v3 の第1段階は損失を管ごとに数え、2 %は管の太さの余裕としてだけ残す。この場合、損失は余っている排熱を"
+          "使うだけなので、低温ループの計画は93.8のまま。上の92.0には、一律の割合を大きくすると管の太さの余裕も増えて"
+          "管が太くなる分も含まれる（[heat.md](formulations/heat.md#version-3-in-progress)）",
           "at 3.7 to 4.5 % for the ambient loop the net benefit goes from 93.8 to 92.0 M yen a year: waste heat is in "
-          "surplus, so the effect is small"),
+          "surplus, so the effect is small. Model v3, step A, charges the loss per pipe and keeps the 2 % only as the "
+          "sizing margin; there the ambient plan keeps 93.8, because the loss only draws surplus waste heat. The 92.0 "
+          "above also includes the larger pipes that a larger flat share asks for through the sizing margin "
+          "([heat.md](formulations/heat.md#version-3-in-progress))"),
          (S_HANDBOOK, S_GROUND)),
     Item(1, ("pipe_cost",),
          ("導管の単価（往復2本、施工込み）", "Pipe cost per metre of route (two pipes, installed)"),
