@@ -57,6 +57,9 @@ def summary(plan) -> dict:
         "loss_cost_m": float(p @ plan.loss_cost) / M, "electricity_mwh": float(p @ plan.electricity),
         "co2_t": float(p @ plan.co2), "capex_m": plan.capex / M,
         "gap": (plan.kernel or {}).get("gap"), "seconds": plan.seconds,
+        # the build itself, enough to count it again: every built link with its size, and who serves whom
+        "pipes": [[a, b, P.sizes[k].dn] for a, b, _, k in plan.built],
+        "served_by": {plan.inst.users[u].key: plan.inst.sources[int(plan.assign[u])].key for u in plan.connected},
     }
 
 

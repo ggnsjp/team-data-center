@@ -22,8 +22,15 @@ and adds:
                the heat it delivers. "pipe" (model v3, step A): every built link loses U x (mean water
                temperature - ground temperature) per metre in each month (dcopt.heat.loss). The data
                centers that run in the scenario (R_w) and whose users use the link make the loss up once,
-               from their waste heat and, for the central network, with the central heat pump's electricity:
-                 sum_k g_uk(a->b) + g_uk(b->a) - u_ed + z_ud <= 1        (d's network includes link e)
+               from their waste heat and, for the central network, with the central heat pump's electricity.
+               u_ed in {0,1}: link e is part of data center d's network. The network holds every link
+               that d's users use; it is made of built links that hang together from d (r_di: node i is
+               reached by d's network; phi_da: a flow from d that feeds one unit to every reached node);
+               and a data center that serves no user has none:
+                 sum_k g_uk(a->b) + g_uk(b->a) - u_ed + z_ud <= 1        (d's users' links are in its network)
+                 u_ed <= sum_k y_ek,   u_ed <= r_di for both ends i of e (built, and reached)
+                 in_i(phi_d) - out_i(phi_d) = r_di for i != d,   phi_d(a->b) + phi_d(b->a) <= (n - 1) u_ed
+                 sum_e u_ed <= |E| sum_u z_ud                            (no user, no network)
                  sum_k L_ekt y_ek + M_et u_ed - sum_{d' in R_w} l_ed'tw <= M_et,  d in R_w   (kept warm)
                  l_edtw <= M_et u_ed                                     (only on d's own network)
                  sum_u r_u s_udtw + omega sum_e l_edtw <= W_dtw          (waste heat)
@@ -658,6 +665,9 @@ class Plan:
                                         # split; loss_model='pipe'; None for the flat share)
     loss_wt: np.ndarray | None = None   # W x T, MWh lost by the links kept warm, each link counted once
     loss_net: np.ndarray | None = None  # T, MWh lost per month if every built link were kept warm
+    loss_vars: dict | None = None       # loss_model='pipe', as solved: "u" (nE x D, 0/1) u_ed, link e is part of
+                                        # data center d's network; "l" (nE x D x T x W) l_edtw, MWh of the loss
+                                        # of e that d makes up
     hp_central_mw: np.ndarray | None = None   # D, sizing='hourly' in the central mode: each data center's
                                               # central heat pump, sized on its users' coincident load
 
@@ -876,12 +886,14 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     og = oz + U * D
     osv = og + U * A * G
     oyu = osv + U * D * T * Wn            # connection-size binaries (user_connection='decided')
-    ou = oyu + (U * K if decided else 0)  # loss_model='pipe': u_ed, data center d's users use link e
+    ou = oyu + (U * K if decided else 0)  # loss_model='pipe': u_ed, link e is part of data center d's network
     ol = ou + (nE * D if pipe else 0)     # loss_model='pipe': l_edtw, MWh lost on e in month t of scenario w,
     oF = ol + (nE * D * T * Wn if pipe else 0)   # made up by data center d
     oZ = oF + (nE * Cn if hourly else 0)  # sizing='hourly': F_ec, class c's peak load on link e (MW)
     oH = oZ + (D * Cn if shared_hp else 0)   # central: Z_dc, class c's peak heat served by data center d (MW)
-    nv = oH + (D if shared_hp else 0)     # central: H_d, data center d's central heat pump (MW)
+    oph = oH + (D if shared_hp else 0)    # central: H_d, data center d's central heat pump (MW)
+    orr = oph + (D * A if pipe else 0)    # loss_model='pipe': phi_da, the flow on arc a that reaches d's network
+    nv = orr + (D * n if pipe else 0)     # loss_model='pipe': r_di, node i is reached by d's network
     if pipe:
         Lekt = pipe_loss_mwh(P, length)                       # nE x K x T
         Mlt = Lekt.max(axis=1) if K else np.zeros((nE, T))    # nE x T: the loss of the largest size
@@ -906,7 +918,7 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
         cost[:, ox:oz] = P.own * P.crf_hp * ud.hp
     if shared_hp:
         cost[:, ox:oz] = 0.0               # the central heat pump is charged on its size H_d instead
-        cost[:, oH:nv] = P.own * P.crf_hp * P.hp_yen_per_mw_central
+        cost[:, oH:oph] = P.own * P.crf_hp * P.hp_yen_per_mw_central
     for w in range(Wn):
         blockv = np.zeros((U, D, T, Wn))
         blockv[..., w] = -ud.v[:, w][:, None, None]
@@ -1074,6 +1086,38 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
               np.concatenate([gf.ravel(), gb.ravel(), ou + ee3 * D + dd3, oz + uu3 * D + dd3]),
               np.concatenate([np.ones(2 * G * r3.size), -np.ones(r3.size), np.ones(r3.size)]),
               r3.size, -np.inf, 1.0)
+        # The row above only bounds u_ed from below, and u_ed opens l_edtw. The rows below keep a data
+        # center's network to built links that hang together from it, so that it can make up losses only
+        # where its heat can go. r_di: node i is reached by d's network (1 at d itself). phi_da: a flow
+        # that leaves d over the links of its network and feeds one unit to every reached node; a flow
+        # that only turns in a circle feeds nothing.
+        qe2, qd2 = np.repeat(np.arange(nE), D), np.tile(np.arange(D), nE)
+        rq = qe2 * D + qd2                                                 # row and u index: e x D + d
+        ea, eb = np.array([a for a, b in E], dtype=int), np.array([b for a, b in E], dtype=int)
+        # (built) u_ed - sum_k y_ek <= 0
+        block(np.concatenate([rq, np.repeat(rq, K)]),
+              np.concatenate([ou + rq, oy + (qe2[:, None] * K + np.arange(K)[None, :]).ravel()]),
+              np.concatenate([np.ones(rq.size), -np.ones(rq.size * K)]), nE * D, -np.inf, 0.0)
+        # (a network needs a user) sum_e u_ed - nE sum_u z_ud <= 0: a data center that serves no user has
+        # no network, and so makes up no loss
+        block(np.concatenate([qd2, ud_d]), np.concatenate([ou + rq, oz + ud_u * D + ud_d]),
+              np.concatenate([np.ones(rq.size), np.full(U * D, -float(nE))]), D, -np.inf, 0.0)
+        # (reached) u_ed - r_di <= 0 for both ends i of e
+        for end in (ea, eb):
+            block(np.concatenate([rq, rq]), np.concatenate([ou + rq, orr + qd2 * n + end[qe2]]),
+                  np.concatenate([np.ones(rq.size), -np.ones(rq.size)]), nE * D, -np.inf, 0.0)
+        # (through its own network) phi_d(a->b) + phi_d(b->a) - (n - 1) u_ed <= 0
+        block(np.concatenate([rq, rq, rq]),
+              np.concatenate([oph + qd2 * A + qe2, oph + qd2 * A + qe2 + nE, ou + rq]),
+              np.concatenate([np.ones(2 * rq.size), np.full(rq.size, -float(n - 1))]), nE * D, -np.inf, 0.0)
+        # (reach flow) in_i(phi_d) - out_i(phi_d) - r_di = 0 at every node i but d itself, row d x n + i
+        da_d, da_a = np.repeat(np.arange(D), A), np.tile(np.arange(A), D)
+        di_d, di_i = np.repeat(np.arange(D), n), np.tile(np.arange(n), D)
+        source = di_d == di_i
+        block(np.concatenate([da_d * n + a_to[da_a], da_d * n + a_from[da_a], di_d * n + di_i]),
+              np.concatenate([oph + da_d * A + da_a, oph + da_d * A + da_a, orr + di_d * n + di_i]),
+              np.concatenate([np.ones(D * A), -np.ones(D * A), -np.ones(D * n)]),
+              D * n, np.where(source, -np.inf, 0.0), np.where(source, np.inf, 0.0))
         # Only the data centers that run in scenario w (R_w) make up losses there; l_edtw is fixed at 0
         # for the others (bounds below). A link used only by data centers that do not run is not kept warm.
         lcol = lambda e, d, t, w: ol + ((e * D + d) * T + t) * Wn + w          # noqa: E731
@@ -1106,6 +1150,8 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     ub[:osv] = 1.0
     if pipe:
         ub[ou:ol] = 1.0                                  # u_ed
+        ub[orr:nv] = 1.0                                 # r_di, and 1 at the data center itself
+        lb[orr + np.arange(D) * n + np.arange(D)] = 1.0
         ub[ol:oF] = (Mlt[:, None, :, None] * op[None, :, None, :]).ravel()   # l_edtw, 0 where d does not run
     if decided:
         ub[oyu:ou] = 1.0                                 # connection binaries
@@ -1138,13 +1184,15 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
             lb[oyu:ou] = ub[oyu:ou] = yu.ravel()
     integrality = np.zeros(nv)
     integrality[:og] = 1
+    if pipe:
+        integrality[ou:ol] = 1                           # u_ed
     if decided:
         integrality[oyu:ou] = 1
     offs = {"y": oy, "x": ox, "z": oz, "g": og, "s": osv, "n": nv}
     if decided:
         offs["yu"] = oyu
     if pipe:
-        offs["u"], offs["l"] = ou, ol
+        offs["u"], offs["l"], offs["phi"], offs["r"] = ou, ol, oph, orr
     if hourly:
         offs["F"] = oF
     if shared_hp:
@@ -1282,13 +1330,19 @@ def _start(m: Model, plan: Plan, objective: str, own_opt, P: Params) -> np.ndarr
     pos = {e: i for i, e in enumerate(m.E)}
     G = K if P.formulation == "extended" else 1
     pn = len(plan.E)
+    pg = plan.g
+    if "u" in o:
+        # loss_model='pipe': a share that goes over a link and straight back carries no heat, but it would
+        # put the link into the user's data center's network; the start leaves such shares out
+        back = np.minimum(pg[:, :pn], pg[:, pn:])
+        pg = np.c_[pg[:, :pn] - back, pg[:, pn:] - back]
     for j, e in enumerate(plan.E):
         i = pos[e]
         v[o["y"] + i * K: o["y"] + (i + 1) * K] = plan.y[j]
         k = int(np.argmax(plan.y[j])) if G > 1 else 0
         for u in range(U):
-            v[o["g"] + (u * 2 * nE + i) * G + k] = plan.g[u, j]
-            v[o["g"] + (u * 2 * nE + i + nE) * G + k] = plan.g[u, j + pn]
+            v[o["g"] + (u * 2 * nE + i) * G + k] = pg[u, j]
+            v[o["g"] + (u * 2 * nE + i + nE) * G + k] = pg[u, j + pn]
     v[o["x"]:o["z"]] = plan.x
     for u, d in enumerate(plan.assign):
         if d >= 0:
@@ -1300,23 +1354,33 @@ def _start(m: Model, plan: Plan, objective: str, own_opt, P: Params) -> np.ndarr
     v[o["s"]:o["s"] + plan.s.size] = plan.s.ravel()
     g_full = np.zeros((U, 2 * nE))                   # the plan's shares on m's links
     for j, e in enumerate(plan.E):
-        g_full[:, pos[e]], g_full[:, pos[e] + nE] = plan.g[:, j], plan.g[:, j + pn]
-    if "u" in o:                                     # loss_model='pipe': u_ed and l_edtw of the start plan
+        g_full[:, pos[e]], g_full[:, pos[e] + nE] = pg[:, j], pg[:, j + pn]
+    if "u" in o:                                     # loss_model='pipe': the networks, l_edtw and the reach flows
         Tn, Wn = m.loss_ekt.shape[2], m.Wc.shape[2]
-        y_full = v[o["y"]:o["x"]].reshape(nE, K)
-        built = np.einsum("ekt,ek->et", m.loss_ekt, y_full)
-        uses = link_use(g_full, plan.assign, nE, D)
-        top = m.loss_ekt.max(axis=1)
-        heat = m.Wc.sum(axis=1)                                         # D x W
+        links = link_use(g_full, plan.assign, nE, D) > LINK_TOL            # nE x D: the links d's users use
         lam = np.zeros((nE, D, Tn, Wn))
-        for w in range(Wn):
-            for e in np.flatnonzero(built.sum(axis=1) > 0):
-                mine = [d for d in range(D) if heat[d, w] > 0 and uses[e, d] > 0]
-                if mine:                     # the running data center with the most heat makes it up
-                    d = max(mine, key=lambda d: heat[d, w])
-                    lam[e, d, :, w] = np.maximum(0.0, built[e] - top[e] * (1.0 - uses[e, d]))
-        v[o["u"]:o["l"]] = uses.ravel()
+        own = plan.loss_vars if plan.loss_vars is not None and plan.loss_vars["l"].shape[1:] == (D, Tn, Wn) else None
+        if own is not None:
+            # the plan's own networks and its own split of the losses
+            for j, e in enumerate(plan.E):
+                links[pos[e]], lam[pos[e]] = own["u"][j] > 0.5, own["l"][j]
+        else:
+            # a plan made without losses per pipe: on each link kept warm, the running data center with
+            # the most heat among those whose users use it makes the loss up (this split may ask a data
+            # center for more waste heat than it has; the solver then repairs or drops the start)
+            y_full = v[o["y"]:o["x"]].reshape(nE, K)
+            built = np.einsum("ekt,ek->et", m.loss_ekt, y_full)
+            heat = m.Wc.sum(axis=1)                                     # D x W
+            for w in range(Wn):
+                for e in np.flatnonzero(built.sum(axis=1) > 0):
+                    mine = [d for d in range(D) if heat[d, w] > 0 and links[e, d]]
+                    if mine:
+                        lam[e, max(mine, key=lambda d: heat[d, w]), :, w] = built[e]
+        phi, reach = network_reach(m.E, plan.inst.n, links)
+        v[o["u"]:o["l"]] = links.astype(float).ravel()
         v[o["l"]:o["l"] + lam.size] = lam.ravel()
+        v[o["phi"]:o["phi"] + phi.size] = phi.ravel()
+        v[o["r"]:o["r"] + reach.size] = reach.ravel()
     if "F" in o:                                     # sizing='hourly': class loads F_ec, and Z_dc, H_d
         F = class_loads(m.ud, g_full)
         v[o["F"]:o["F"] + F.size] = F.ravel()
@@ -1370,9 +1434,18 @@ def solve(inst: Instance, P: Params, scens: list[Scenario], *, objective: str = 
         conn = xv[o["yu"]:o["yu"] + U * K].reshape(U, K)
         plan.conn = np.where(xs > 0.5, conn.argmax(axis=1), -1)
     if m.loss_ekt is not None:                       # loss_model='pipe'
-        lam = xv[o["l"]:o["l"] + nE * D * T * Wn].reshape(nE, D, T, Wn)
-        plan.loss_dc = np.clip(lam, 0.0, None).sum(axis=0)                 # D x T x W, the model's split
-        plan.loss_wt, plan.loss_net = pipe_losses(m.loss_ekt, y, g, assign, m.Wc.sum(axis=1) > 0)
+        taken = xv[o["u"]:o["l"]].reshape(nE, D) > 0.5                    # u_ed as solved
+        plan.loss_vars = {"u": taken.astype(float),
+                          "l": np.clip(xv[o["l"]:o["l"] + nE * D * T * Wn].reshape(nE, D, T, Wn), 0.0, None)}
+        plan.loss_dc = plan.loss_vars["l"].sum(axis=0)                     # D x T x W, the model's split
+        # The links counted as kept warm: those that a data center's own users use and, where making up
+        # a loss costs electricity (the central network), any other link a data center has taken into
+        # its network. In the ambient loop such a link costs nothing, so it is left out and the count
+        # does not depend on which of several equal solutions the solver returns.
+        links = link_use(g, assign, nE, D) > LINK_TOL
+        if P.loss_draw()[1] > 0:
+            links = links | taken
+        plan.loss_wt, plan.loss_net = pipe_losses(m.loss_ekt, y, links, m.Wc.sum(axis=1) > 0)
     if "H" in o:                                     # sizing='hourly', central: the shared central heat pumps
         plan.hp_central_mw = (dc_class_heat(m.ud, assign, D, P.alpha) @ m.ud.psi.T).max(axis=1) if D else np.zeros(0)
     return plan
@@ -1424,8 +1497,12 @@ def link_design_loads(plan: Plan, ud: UserData | None = None) -> list[dict]:
     return out
 
 
+LINK_TOL = 1e-6      # a share of a user's heat below this does not count as using a link
+
+
 def link_use(g: np.ndarray, assign: np.ndarray, nE: int, D: int) -> np.ndarray:
-    """nE x D: how far each data center's users run on each link (u_ed at its smallest)."""
+    """nE x D: the largest share of its heat that a user of each data center sends over each link (0 on
+    the links that none of the data center's users uses)."""
     uses = np.zeros((nE, D))
     if nE and g.size:
         on = g[:, :nE] + g[:, nE:]                                     # U x nE
@@ -1436,18 +1513,43 @@ def link_use(g: np.ndarray, assign: np.ndarray, nE: int, D: int) -> np.ndarray:
     return uses
 
 
-def pipe_losses(loss_ekt: np.ndarray, y: np.ndarray, g: np.ndarray, assign: np.ndarray,
-                runs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def network_reach(E: list, n: int, links: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For networks given as links (nE x D, True where link e is part of data center d's network): the
+    flows phi_da (D x 2 nE) that feed one unit to every node a network reaches from its data center, and
+    the reached nodes r_di (D x n). A link that does not hang together with its data center is left
+    unreached, and the model's rows then reject the vector."""
+    nE, D = len(E), links.shape[1]
+    phi, reach = np.zeros((D, 2 * nE)), np.zeros((D, n))
+    for d in range(D):
+        reach[d, d] = 1.0
+        nbr: dict[int, list] = {}
+        for e, (a, b) in enumerate(E):
+            if links[e, d]:
+                nbr.setdefault(a, []).append((b, e))               # arc e runs a -> b
+                nbr.setdefault(b, []).append((a, e + nE))          # arc e + nE runs b -> a
+        parent: dict[int, tuple | None] = {d: None}
+        order = [d]
+        for i in order:                                            # breadth first from the data center
+            for j, arc in nbr.get(i, []):
+                if j not in parent:
+                    parent[j] = (i, arc)
+                    order.append(j)
+        for j in order[1:]:
+            reach[d, j] = 1.0
+            while parent[j] is not None:                           # one unit along the tree path from d
+                j, arc = parent[j]
+                phi[d, arc] += 1.0
+    return phi, reach
+
+
+def pipe_losses(loss_ekt: np.ndarray, y: np.ndarray, links: np.ndarray, runs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The losses of a build (loss_model='pipe'), each built link counted once: (W x T) the MWh lost
-    in each month of each scenario by the links kept warm, those a running data center's users use
-    (the amount build_model requires the running data centers to make up); (T) the MWh lost per
+    in each month of each scenario by the links kept warm, those in the network of a data center that
+    runs (links: nE x D, True where link e is part of d's network; runs: D x W); (T) the MWh lost per
     month if every built link were kept warm."""
-    nE, D = y.shape[0], runs.shape[0]
     built = np.einsum("ekt,ek->et", loss_ekt, y)                       # nE x T, the built size's loss
-    uses = link_use(g, assign, nE, D)
-    warm = (uses[:, :, None] * runs[None, :, :]).max(axis=1) if D else np.zeros((nE, runs.shape[1]))   # nE x W
-    top = loss_ekt.max(axis=1)                                          # nE x T
-    kept = np.maximum(0.0, built[:, :, None] - top[:, :, None] * (1.0 - warm[:, None, :]))  # nE x T x W
+    warm = (links[:, :, None] & runs[None, :, :]).any(axis=1)           # nE x W
+    kept = built[:, :, None] * warm[:, None, :]                         # nE x T x W
     return kept.sum(axis=0).T, built.sum(axis=0)
 
 

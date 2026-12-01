@@ -5,10 +5,7 @@
 
 For every plan of the results file, and for the best build of each rule:
   1. counted again from its saved pipes and connections, the plan gives the value in the file;
-  2. every built link carries its load in the design hours;
-  3. with losses per pipe (step A), the value is the same when each data center may make up losses
-     only on links that its own users use. Step A's rows let any running data center make up the loss
-     of a link that is kept warm; this shows that the plans here do not rest on that.
+  2. every built link carries its load in the design hours.
 Exit status 1 when a check fails.
 """
 from __future__ import annotations
@@ -20,7 +17,6 @@ from pathlib import Path
 import numpy as np
 
 from dcopt.common.geo import use_overpass_mirror
-from dcopt.heat import network as net
 from dcopt.heat.network import Params, build_instance, default_scenarios, ishikari_sources, link_design_loads, solve
 from dcopt.heat.v1 import ishikari_sites
 
@@ -45,16 +41,6 @@ def saved_build(s: dict, inst, P: Params) -> tuple[list, dict]:
     return E, {"y": y, "x": x, "assign": assign}
 
 
-def own_links_only(inst, P: Params, scens, E, fix, plan) -> float:
-    """The build's expected net benefit when u_ed is capped at 0 wherever no user of d runs on e."""
-    m = net.build_model(inst, P, scens, edges=E, fix=fix)
-    uses = net.link_use(plan.g, plan.assign, len(m.E), inst.D)
-    ub = m.ub.copy()
-    ub[m.off["u"]:m.off["l"]] = (uses > 1e-9).astype(float).ravel()
-    c, A, lo, hi, lb, _, integ = net._with_objective(m, scens, "expected", None, 1e-4)
-    return -net._run(c, A, lo, hi, lb, ub, integ, P, None)["obj"]
-
-
 def check(path: Path) -> int:
     res = json.loads(path.read_text(encoding="utf-8"))
     use_overpass_mirror()
@@ -77,10 +63,6 @@ def check(path: Path) -> int:
                 short = sum(row["coincident_mw"] > row["cap_mw"] + 1e-6 for row in link_design_loads(plan))
                 line += f"  links short of their load: {short}"
                 ok = ok and short == 0
-            if P.loss_model == "pipe":
-                own = own_links_only(inst, P, scens, E, fix, plan)
-                line += f"  own links only: {own / M:7.3f}"
-                ok = ok and abs(plan.expected_net - own) < 1.0
             problems += not ok
             print(line + ("" if ok else "  FAILS"), flush=True)
     print("all checks pass" if not problems else f"{problems} checks fail")
