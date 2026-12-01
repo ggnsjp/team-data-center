@@ -269,7 +269,7 @@ L_{ekt} = U_k\,(\bar\theta - \theta_t)\,\ell_e\,h_t\,/\,10^6 \quad \text{MWh}
   - $\omega_L = 1$ for the ambient loop, whose heat is waste heat.
   - $\omega_L = 1 - 1/\mathrm{COP}$ for the central network, whose heat pump makes up the loss.
 - Objective: for the central network, each MWh made up costs the central heat pump's electricity, $1/\mathrm{COP}$ MWh at the electricity price (plus the carbon price times the grid factor when one is set).
-- $r_u$ and the electricity per MWh delivered no longer carry the flat share. The flat share stays only as the sizing margin of $q_u$. Step B will size the pipes from hourly loads on design days.
+- $r_u$ and the electricity per MWh delivered no longer carry the flat share. The flat share stays only as the sizing margin of $q_u$; step B, which sizes the pipes from hourly loads, keeps this margin.
 - Not modelled: in the ambient loop a loss also lowers the water temperature that reaches the users' heat pumps, and so their COP; step A counts only the energy.
 
 **Checks** (`tests/test_heat_pipe_loss.py`).
@@ -302,12 +302,125 @@ What the table says:
 - **Search.** The model has five times as many rows. With 60 s per MILP HiGHS returns worse plans (85.9 for the ambient loop, 75.1 for the central network; `results/heat_loss_model/20261130-180715`), while Gurobi finds the plans in the table. Because every build is counted both ways, this is a difference of search, not of model: runs of step A should use Gurobi, or longer limits until the kernel search is tuned for the larger model.
 - The kernel search's distance to its LP bound is 17–24 % in these runs, as for version 2; the plans are the best found, not proven optima.
 
+### Step B: pipes and the central heat pump sized on design hours (`sizing="hourly"`)
+
+Version 2 takes each user's peak as an assumed factor times the mean load of its worst month (2.5 for greenhouses, 3.0 for road heating, 2.0 for schools and public buildings), and sizes every pipe for the sum of its users' peaks. Users do not all peak in the same hour: greenhouses heat at night, schools by day, road heating while it snows. Step B gives each kind of user an hourly load on ten winters of Sapporo weather. A user's peak is read from that load, and a pipe is sized for the largest load its users draw together in any hour. In the central mode the heat pump at each data center is sized the same way.
+
+**Hourly loads.** The weather is JMA's hourly record at Sapporo for January to March and November to December of 2016 to 2025 (36,312 hours; `data/jma`, fetched by `dcopt.heat.hourly`). Each kind of user belongs to a profile class (`dcopt.heat.design`):
+
+| Class | Users | The load follows | Hours it runs | Taken from |
+|---|---|---|---|---|
+| greenhouse | greenhouses, new greenhouse sites | 15 °C minus the outdoor temperature | 17:00–07:00, every day | heating in the 14 night hours (Ohyama and Kozai, 2008) |
+| snow | road heating | its design output, 250 W/m², while it snows and the air is at 2 °C or below | any hour | Sapporo City's design output and control flow |
+| hospital | hospitals | 18 °C minus the outdoor temperature | all day, every day | hospital wards |
+| office | public buildings | 18 °C minus the outdoor temperature | 07:00–21:00, Monday to Friday | offices |
+| school | schools | 18 °C minus the outdoor temperature | 08:00–16:00, Monday to Friday | classrooms |
+| pool | pools and sports centres | half constant, half 18 °C minus the outdoor temperature | 08:00–21:00, every day | gymnasiums, which include swimming pools |
+| bath | hot springs and baths | half constant, half 18 °C minus the outdoor temperature | 08:00–23:00, every day | bathing rooms |
+| hotel | hotels | half constant, half 18 °C minus the outdoor temperature | all day, every day | lobby and front desk all day, guest rooms 19:00–10:00 |
+| flat | fish farm, factory | no hourly data: version 2's peak, drawn in every hour | | |
+
+- The buildings' hours are the air-conditioning hours that the energy standard for non-residential buildings assumes for each kind of room (the standard room-use conditions behind its calculation program, WEBPRO). Every source is listed in [data-sources.md](../data-sources.md#design-hours-model-v3-step-b).
+- **The energy stays the monthly model's.** The base temperatures (15 and 18 °C) and the half-and-half split are those of the monthly profiles, and each part is scaled so that its mean over the ten winters equals the share of the annual demand the monthly model puts in these five months. Step B changes when the heat is drawn, and so the peak. It does not change how much heat a user takes.
+- **Road heating** is built for an output per square metre and runs at it while it snows. Its peak is 250 W/m² times the heated area (the area behind the monthly model's 0.12 MWh/m² a year). The rule used here, some precipitation or snowfall in the hour at 2 °C or below, is on for 1,174 hours a year on the record. Published figures assume 600 to 1,000 hours of operation a year. The hours only decide which other loads the road heating can coincide with.
+- **Design temperature.** In the loads the outdoor temperature is not taken below the value that 99.6 % of the hours of a year exceed: −9.3 °C on this record, whose coldest hour was −14.0 °C. About 35 hours a year are colder. The pipes are not sized for them, and the heat the users miss in those hours is not counted.
+
+**Each kind of user's peak.**
+
+| Kind of user | Peak factor in version 2 | The same ratio in step B | Version 2 (MW per GWh/yr) | Step B (MW per GWh/yr) | Full-load hours, step B |
+|---|---|---|---|---|---|
+| greenhouses (existing and new sites) | 2.5 | 2.2 | 0.713 | 0.637 | 1,571 |
+| road heating | 3.0 | 5.4 | 1.158 | 2.083 | 480 |
+| hospitals | 1.8 | 1.3 | 0.465 | 0.340 | 2,939 |
+| public buildings | 2.0 | 3.3 | 0.517 | 0.855 | 1,169 |
+| schools | 2.0 | 6.0 | 0.517 | 1.551 | 645 |
+| pools and sports centres | 1.4 | 2.3 | 0.261 | 0.436 | 2,293 |
+| hot springs and baths | 1.4 | 2.0 | 0.261 | 0.375 | 2,670 |
+| hotels | 1.4 | 1.2 | 0.261 | 0.227 | 4,404 |
+| fish farm, factory | 1.2 | 1.2 | 0.137 | 0.137 | 7,300 |
+
+- The peak factor is the peak over the mean load of the worst month. Step B's peaks give 6.0 for schools and 3.3 for public buildings, where version 2 assumes 2.0: all of a school's heat is drawn in eight hours of five days a week.
+- Road heating at its design output draws 1.8 times version 2's peak: 5.0 MW for the 20,000 m² assumed at the port, against 2.8 MW.
+- Greenhouses, hospitals and hotels, which heat through the night or all day, peak lower than version 2 assumes.
+
+**Design hours.** Let $\psi_{hc} \in [0,1]$ be the load of class $c$ in hour $h$ as a share of the class's peak. A pipe whose users of class $c$ have peaks that add up to $F_c$ carries $\sum_c \psi_{hc} F_c$ in hour $h$, and it must carry the largest of these over all the hours of the record. Whatever the $F_c \ge 0$, the largest is reached in an hour on the upper convex hull of the points $\psi_h$. One row for each of these hours is therefore exact (`design.upper_hull`).
+
+Because the design temperature caps the cold hours, every class that runs in a capped hour is at its peak in it, and the hull of the ten winters has two hours:
+
+| Design hour | Greenhouses | Schools | Every other class |
+|---|---|---|---|
+| Wednesday 11 January 2017, 17:00–18:00 | at their peak | off | at its peak |
+| Thursday 12 January 2017, 08:00–09:00 | off | at their peak | at its peak |
+
+- In the evening everything peaks together except the schools; in the morning everything except the greenhouses. On this record, the only loads that step B does not add up are those of the greenhouses and the schools.
+- Road heating is at its design output in both hours. The same two rows come out if road heating is taken to run only with 0.5 mm or more of precipitation in the hour (426 hours a year) or only with 1 cm or more of snowfall (251 hours).
+- Without the design temperature the hull has five hours and the peaks are 9 to 19 % higher. With the 99 % value (−7.9 °C) they are 4 to 6 % lower, and the two rows are the same.
+
+**Model** (`Params(sizing="hourly")`). The rows below take the place of version 2's pipe capacity row. $q_u$ is made from the user's hourly peak, and still carries the flat loss share as the margin for the pipes' own loss at the peak.
+- $F_{ec} \ge 0$: the peak load of class $c$ on link $e$ (MW), with $\sum_{u \in c} q_u\,(g_{u,(i,j)} + g_{u,(j,i)}) \le F_{ec}$.
+- Capacity in every design hour $r$: $\sum_c \psi_{rc}\,F_{ec} \le \sum_k \mathrm{cap}_k\, y_{ek}$.
+- Central mode, one heat pump per data center instead of a share for each user:
+  - $Z_{dc} \ge 0$: the peak heat of the users of class $c$ that data center $d$ serves, with $\sum_{u \in c} c_u\, z_{ud} \le Z_{dc}$, where $c_u$ is the user's peak (MW);
+  - $H_d \ge 0$: the heat pump of $d$ (MW), with $\sum_c \psi_{rc}\, Z_{dc} \le H_d$ for every design hour $r$;
+  - the objective charges $\mathrm{CRF}_{hp} \times 100$ M yen per MW $\times H_d$ in place of the users' heat-pump terms.
+- Ambient mode: each user's own heat pump is sized for the user's own hourly peak.
+- `coincidence=False` keeps a single row in which every class is at its peak: the sum of the users' hourly peaks. It separates what the new peaks change from what counting the hours together changes.
+- The option needs the aggregated formulation with sized connections (the defaults). If the hull had more than 64 hours, neighbouring hours would be merged into rows at least as large as each of them (`design.merge_hours`); the record needs no merging.
+
+**Not modelled.**
+- A connection smaller than the user's peak, with the user's own boiler for the rest. The snow-melting guideline of the Civil Engineering Research Institute for Cold Region studies this for road heating: renewable heat for a base load of 74 or 105 W/m² out of 250, and a boiler for the peak.
+- Heating outside the hours of the table (frost protection at night, warming up before opening), and school and public holidays.
+- Storage at the users or in the network, which would flatten the peaks.
+- **The waste heat in a design hour.** The model still balances waste heat by the month. In its worst design hour the published ambient plan, with every user at its peak, draws 5.1 MW of waste heat from data center No. 1, which gives off 3.6 MW at its low IT load and 6.0 MW at its high one. Step B's plans draw 4.6 MW (ambient loop) and 6.2 MW (central network). A row for the waste heat in each design hour, or storage, would be a further step.
+
+**Checks** (`tests/test_heat_design_hours.py`).
+- A made-up JMA page with its columns in another order is parsed by its header; `--`, traces, missing cells and quality marks are read as documented.
+- Every committed hourly day agrees with the committed daily file: the mean of the 24 temperatures to 0.05 °C, and the sum of the hourly snowfall exactly (`tests/test_data_register.py`).
+- Each class's hourly load adds up to the monthly model's energy for the five months.
+- The hull is exact on random points, and merged rows are never smaller than the hours they stand for.
+- A greenhouse and a school on one pipe: the pipe is built for the larger of the two loads, a size too small for their sum; with the sum of the peaks the school is not worth connecting.
+- The central heat pump is sized on the coincident load, and its cost in the plan equals the model's.
+- A user without hourly data keeps version 2's peak; 20,000 m² of road heating draws 5 MW; a kind of user can be left on version 2's peak (`Params.profile_class`, used for the road heating below).
+- A plan gives a start for the full model that meets every row, the class loads and the central heat pump included; kernel search and the evaluation of a fixed build run.
+
+**Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links, 4 scenarios) the rows grow from 20,446 to 21,966 (22,010 in the central mode, with the rows of the heat pump) and the nonzeros from 137,524 to 142,236 (142,544): two design hours add little. The LP relaxation takes 1 to 3 s, as for version 2 (HiGHS 1.16).
+
+**Results** (`experiments/heat_design_hours`, the published scenarios and search, `network.seeded_plan`; Gurobi 14.0 with 120 s per MILP on a 16-thread machine, 476 s in all; run 2026-12-01 on the working tree of this step, on commit 8ffa5d7; `results/heat_design_hours/20261201-084800`)
+
+Every build of step B is also counted under the other rules of step B, with its pipes and connections kept, so that a difference between two searches is not read as a difference between two rules. The table gives the best build found for each rule. Money in M yen a year, investments in M yen.
+
+| Mode | Sizing | Sites | Pipe (km) | Net benefit | Pipes | Heat pumps | Central heat pump (MW) | Sum of the users' peaks (MW) |
+|---|---|---|---|---|---|---|---|---|
+| Ambient loop | version 2 (the published plan) | 13 | 7.8 | 93.8 | 1,882 | 420 | | 6.26 |
+| Ambient loop | B, the hourly peaks added up (`coincidence=False`) | 9 | 6.8 | 89.7 | 1,527 | 759 | | 5.75 |
+| Ambient loop | B | 9 | 6.8 | 89.7 | 1,527 | 759 | | 5.75 |
+| Ambient loop | A + B (losses per pipe) | 9 | 6.8 | 89.7 | 1,527 | 759 | | 5.75 |
+| Central 60 °C | version 2 | 15 | 8.0 | 81.5 | 1,379 | 716 | | 7.16 |
+| Central 60 °C | B, the hourly peaks added up (`coincidence=False`) | 13 | 8.9 | 81.9 | 1,629 | 788 | 7.88 | 7.88 |
+| Central 60 °C | B | 16 | 9.6 | 84.8 | 1,730 | 788 | 7.88 | 9.04 |
+| Central 60 °C | A + B (losses per pipe) | 16 | 9.6 | 85.9 | 1,730 | 788 | 7.88 | 9.04 |
+
+Two more plans test how far the ambient result rests on the road heating: with the road heating left on version 2's peak and every other user on its hourly peak, 93.0 (9 sites, 8.7 km); with a DN300 pipe added to the list, 89.7, in a plan that uses no such pipe.
+
+What the table says:
+- **Ambient loop: 93.8 becomes 89.7, because the road heating leaves.** At its design output the 20,000 m² of road heating draws 5.0 MW, 5.1 MW on the pipe. The largest pipe of the list carries 4.6 MW at the loop's 10 K. A larger pipe would not bring it back: a DN300 (7.2 MW, priced on the cost line extended beyond its quotes) would cost 42.3 M yen a year over the 2.1 km to the site, and the heat is worth 39.6. At version 2's peak of 2.8 MW a DN250 did it for 35.6.
+- **In the ambient loop, users with sharp peaks leave and steadier ones join.** A school, a pool and four public buildings leave: each would need a heat pump 1.7 to 3.0 times larger for the same heat. A hospital, a new greenhouse site and one public building join. The users' heat pumps cost 759 M yen for 9 sites, against 420 M yen for 13.
+- **Counting the hours together adds nothing in the ambient loop.** Every user has its own heat pump, and no pipe of the plan carries both greenhouses and schools. One build is the best under all three rules.
+- **Central network: 81.5 becomes 84.8, and 85.9 with step A's losses.** With the hourly peaks added up the plan is worth 81.9. With the hours counted together three schools join, and the heat pump stays at 7.9 MW: what the greenhouses and the other users need in the evening also covers the morning, when the greenhouses are off and the schools are on. The users' peaks add up to 9.0 MW, and the pipes carry 89 % of the sum of their users' peaks (weighted by length).
+- **The ambient loop's lead shrinks from 12.3 to 3.8 M yen a year** (89.7 against 85.9, both steps counted). The searches stop 12 to 23 % from their bounds, so step B leaves open which mode is better.
+- **The published plans' pipes are too small for the hourly loads.** Of the published ambient plan's 14 links, 9 (5.7 of 7.8 km) cannot carry their design-hour load: eight need one size more, and the 2.1 km to the road heating need more than the list has. Of the central plan's 15 links, 5 (2.2 km) are too small.
+- **Search.** In the ambient loop the best build was found by the search with the DN300 pipe on the list. It has no such pipe, and it is worth 89.7 under every rule of step B, where each rule's own search stopped at 89.0. In the central network the best build counted with step A's losses is B's (85.9; the search under A + B stopped at 85.8). The plans are the best found, not proven optima.
+- **With HiGHS**, the default, and 60 s per MILP, the searches without step A's losses return the same plans (89.0 for the ambient loop, 84.8 for the central network; the DN300 plan was not run). With the losses its search of the central network stops at 60.3, on the larger model, as in step A; counted with the losses, B's build again gives 85.9.
+- Every plan of the table was counted again from its saved pipes and connections, and gives the value in the results file (`experiments/heat_design_hours/check.py`). The plans counted with losses per pipe keep their value when each data center may make up losses only on links that its own users use.
+
 ## Open questions
 
 - What are the temperature and the recoverable share of waste heat for each cooling type in the Ishikari data centers?
 - What are the heat losses and the installed cost of buried pipes in Hokkaido? What do heat pumps cost?
 - Can a stronger pipe-sizing formulation (cut-set inequalities, Benders cuts) let HiGHS certify the plans?
 - How should deliverable capacity be tied to the built pipes (a per-user path bottleneck) so that plans built on different scenario sets compare cleanly? That would also make design-day sizing usable with the daily weather data.
+- In a design hour the plans draw more waste heat than data center No. 1 gives off at its low IT load (step B of version 3). Should the waste heat be balanced in the design hours as well as by the month, and how much storage would cover the gap?
+- Which measured hourly loads (a school, a public building, a road-heating area in Ishikari or Sapporo) can replace the hours of use that step B takes from the building energy standard?
 - Can topology, temperature mode and heat-pump placement be co-optimized at street scale? We did not find this in the literature.
 - How should the cost of a shared trunk be split fairly? The Shapley value on the fixed tree can be compared with the least core when each coalition's network is re-optimized, with the prize-collecting Steiner tree as the separation problem.
 - Two-stage robust design under budgeted IT-load uncertainty, including planned data centers: we did not find a published network design of this kind.

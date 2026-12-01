@@ -118,6 +118,19 @@ Checked on 2026-11-26. The GX-zone page and `data/curated/ishikari_gx_plots.csv`
 |---|---|
 | Monthly mean temperature and snowfall, Sapporo (station 47412), normals 1991–2020 | JMA: https://www.data.jma.go.jp/obd/stats/etrn/view/nml_sfc_ym.php?prec_no=14&block_no=47412 |
 | Daily mean temperature and snowfall, Sapporo (station 47412), 1976–2025, per weather year | JMA 過去の気象データ検索, the daily view of the same station: https://www.data.jma.go.jp/obd/stats/etrn/view/daily_s1.php?prec_no=14&block_no=47412 (fetched by `dcopt.heat.weather`, one CSV per year, committed under `data/jma/`) |
+| Hourly temperature, precipitation, snowfall, wind and global radiation, Sapporo (station 47412), January–March and November–December 2016–2025, for the design hours of model v3 | JMA 過去の気象データ検索, the hourly view of the same station: https://www.data.jma.go.jp/obd/stats/etrn/view/hourly_s1.php?prec_no=14&block_no=47412 (fetched by `dcopt.heat.hourly`, one CSV per year, committed under `data/jma/`) |
+
+## Design hours (model v3, step B)
+
+Checked on 2026-12-01. The hours each kind of user heats in, and the output road heating is built for, behind the design-hour sizing (`dcopt.heat.design`; [formulations/heat.md](formulations/heat.md#version-3-in-progress)).
+
+| Item | Value | Source |
+|---|---|---|
+| Hours of use by kind of room, as the energy standard for non-residential buildings assumes them (the conditions its calculation program WEBPRO uses) | office (事務室): 7–21 h on 241 days a year; classroom (小中学校の教室): 8–16 h on 196 days; hospital ward (病室): 24 h every day; gymnasium (一般競技用体育館, whose examples of rooms include 水泳場): 8–21 h on 347 days; bathing room (浴場施設の浴室): 8–23 h every day; hotel guest room (客室): 19–10 h, hotel lobby and front desk used all day: 24 h | 建築研究所, 平成28年省エネルギー基準（非住宅建築物）標準室使用条件の詳細: https://www.kenken.go.jp/becc/documents/building/Definitions/RoomUsageCondition_20200403.pdf |
+| Road heating in Sapporo: design output and control | 250 W/m² for electric heating (250 kcal/m² for gas-heated water), set for snowfall of 3 cm/h at −7 °C and 5 m/s of wind; some shortfall in the hardest weather is accepted. Control flow (figure 3): stopped above 2 °C of outdoor temperature; with snowfall it runs while the road surface is below 1–2 °C; without snowfall, anti-icing on a wet surface below 0–1 °C and pre-heating | 札幌市建設局土木部雪対策室 柴田雄史, ロードヒーティングによる冬季路面管理におけるコスト縮減の取り組み: https://www.hrr.mlit.go.jp/yukimirai-toyama/happyousann/03_rodo.pdf |
+| Road heating: design output by region | central Hokkaido (道央) and the mountains of Tohoku: 250 W/m² for carriageways and sidewalks, 300 for footbridges; eastern and northern Hokkaido 300 and 350; southern Hokkaido 200 and 250 (table 1-2, quoted from the road design manual of the Hokkaido Regional Development Bureau, chapter 4 of its volume on electrical and communication facilities). The guideline's own cost comparison assumes 1,000 hours of operation a year in Sapporo | 寒地土木研究所 (2016), 融雪施設の維持管理のためのガイドライン（案）: https://kikai.ceri.go.jp/file/download/yusetsushisetsu_ijikanri.pdf |
+| Greenhouse heating hours | heated only in the 14 night hours from 17:00 to 07:00 (the daily heating degree-hours of the paper's cost estimate) | 大山克己・古在豊樹 (2008), 園芸用施設の暖房費およびCO2排出量削減〔2〕, 農業および園芸 83(12): https://opac.ll.chiba-u.jp/da/curator/106719/kozai-2008-7.pdf |
+| Greenhouse heating set-point in a Hokkaido study | 13 °C (the model's monthly demand counts degree-days below 15 °C) | 北海道立総合研究機構 北方建築総合研究所 (2017), 北海道における農業用温室を対象とした施設内環境解析及び構造形式に関する研究, 調査研究報告 No.376: https://www.hro.or.jp/upload/22993/376.pdf |
 
 ## Precedents
 

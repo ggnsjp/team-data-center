@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 PAGES = {"en": ROOT / "docs" / "input-evidence.md", "ja": ROOT / "docs" / "input-evidence.ja.md"}
 CHECKED = "2026-11-26"
-CHECKED_LAST = "2026-11-28"   # the entry on heat above 60 C
+CHECKED_LAST = "2026-12-01"   # the entry on peak factors (hours of use behind model v3, step B)
 
 # how the model's value sits against the published ones: (Japanese, English)
 VERDICT = {
@@ -69,6 +69,12 @@ S_ROAD = ("札幌市建設局土木部雪対策室. ロードヒーティング�
           "https://www.hrr.mlit.go.jp/yukimirai-toyama/happyousann/03_rodo.pdf")
 S_ROAD_HOURS = ("北海道立工業試験場. 2分割制御方式によるロードヒーティングシステムの開発. 報告 No.295",
                 "https://www.hro.or.jp/upload/27505/0302TF0130.pdf")
+S_ROOM_USE = ("建築研究所. 平成28年省エネルギー基準（非住宅建築物）標準室使用条件の詳細",
+              "https://www.kenken.go.jp/becc/documents/building/Definitions/RoomUsageCondition_20200403.pdf")
+S_ROAD_REGION = ("寒地土木研究所 (2016). 融雪施設の維持管理のためのガイドライン（案）：エネルギーの効率的な活用",
+                 "https://kikai.ceri.go.jp/file/download/yusetsushisetsu_ijikanri.pdf")
+S_NIGHT_HEATING = ("大山克己・古在豊樹 (2008). 園芸用施設の暖房費およびCO2排出量削減〔2〕. 農業および園芸 83(12)",
+                   "https://opac.ll.chiba-u.jp/da/curator/106719/kozai-2008-7.pdf")
 S_SHIKAOI = ("北海道鹿追町 (2023). 再生可能エネルギーを活用したまちづくり：鹿追町環境保全センターの取組み",
              "https://www.env.go.jp/seisaku/list/ondanka_saisei/lowcarbon-h2-sc/events/PDF/230711_3_4.pdf")
 S_LEGIONELLA = ("厚生労働省告示第264号. レジオネラ症を予防するために必要な措置に関する技術上の指針",
@@ -192,13 +198,25 @@ ITEMS: list[Item] = [
           "導管はピークの100 %に合わせる",
           "design peak over the mean of the peak month: greenhouse 2.5, snow melting 3.0, hospital 1.8, schools and "
           "public buildings 2.0, pools, baths and hotels 1.4, fish farm and factory 1.2; pipes sized for the whole peak"),
-         ("原資料で確かめた値はまだない。昼間だけ使う建物は、終日使う建物よりピークが鋭い",
-          "no value checked against a source yet; buildings used only in the daytime have sharper peaks than those used "
-          "round the clock"),
-         "none",
-         ("学校と公共施設を3.0にして計画し直すと純便益は88.8（百万円/年）",
-          "with 3.0 for schools and public buildings and the plan made again, the net benefit is 88.8 M yen a year"),
-         ()),
+         ("実測のピークは見つかっていない。公表されている使用時間（省エネ基準の標準室使用条件、温室の夜間暖房、札幌市のロードヒーティングの"
+          "設計熱量250 W/m²）と札幌の10冬の時別気象から時刻ごとの負荷を作ると（モデル v3 の第2段階）、最大月の平均に対するピークは、"
+          "温室2.2、融雪5.4、病院1.3、公共施設3.3、学校6.0、プール2.3、浴場2.0、ホテル1.2",
+          "no measured peaks found. Hourly loads built from published hours of use (the energy standard's room-use conditions, "
+          "night heating for greenhouses, Sapporo's design output of 250 W/m2 for road heating) and ten winters of hourly "
+          "weather at Sapporo (model v3, step B) peak at these multiples of the mean of the peak month: greenhouse 2.2, "
+          "snow melting 5.4, hospital 1.3, public buildings 3.3, schools 6.0, pools 2.3, baths 2.0, hotels 1.2"),
+         ("公表の使用時間から作った負荷と比べると、学校・公共施設・融雪・プール・浴場は低く、温室・病院・ホテルは高い",
+          "against loads built from published hours of use: low for schools, public buildings, snow melting, pools and "
+          "baths; high for greenhouses, hospitals and hotels"),
+         ("学校と公共施設を3.0にして計画し直すと純便益は88.8（百万円/年）。モデル v3 の第2段階のピークで計画し直すと、低温ループは93.8から89.7"
+          "（融雪は設計熱量で5.0 MWを引き、導管の費用に見合わなくなる）。集中方式は81.5から84.8（1台のヒートポンプが、夜は温室、昼は学校に"
+          "熱を送れる）（[heat.md](formulations/heat.md#version-3-in-progress)）",
+          "with 3.0 for schools and public buildings and the plan made again, the net benefit is 88.8 M yen a year. With the "
+          "peaks of model v3, step B, and the plan made again, the ambient loop goes from 93.8 to 89.7 (at its design output "
+          "the road heating draws 5.0 MW and no longer pays for its pipe) and the central network from 81.5 to 84.8 (one heat "
+          "pump serves the greenhouses at night and the schools by day) "
+          "([heat.md](formulations/heat.md#version-3-in-progress))"),
+         (S_ROOM_USE, S_NIGHT_HEATING, S_ROAD, S_ROAD_REGION)),
     # ------------------------------------------------------------------ theme 1: temperatures
     Item(1, ("supply_onsen", "supply_hospital", "supply_hotel", "supply_factory"),
          ("給湯に必要な温度（浴場・病院・ホテル・工場）", "Temperature needed for hot water (baths, hospitals, hotels, factory)"),

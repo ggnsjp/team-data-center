@@ -107,6 +107,29 @@ def test_committed_years_are_complete():
         assert wy.n_missing_t <= 5, f"{y}: {wy.n_missing_t} days filled in"
 
 
+def test_committed_hourly_years_agree_with_the_daily_files():
+    """JMA's daily mean temperature is the mean of the 24 hourly values, and its daily snowfall the sum
+    of the hourly snowfalls: every committed hourly day must land on the committed daily file (to the
+    0.05 C of rounding), which catches a parser or download error in either."""
+    import datetime as dt
+
+    import numpy as np
+
+    from dcopt.heat import hourly as H
+    for y in range(H.YEARS[0], H.YEARS[1] + 1):
+        h = H.load_hours((y, y))
+        wy = W.weather_year_from_csv(y, W.year_csv(y))
+        raw = H._read(H.year_csv(y))["t_c"]
+        doy = np.array([(dt.date(y, m, d) - dt.date(y, 1, 1)).days for m, d in zip(h.month, h.day)])
+        for d in np.unique(doy):
+            sel = doy == d
+            assert sel.sum() == 24, (y, d)
+            if np.isfinite(raw[sel]).all():
+                assert abs(h.t_c[sel].mean() - wy.t_day[d]) <= 0.051, (y, d)
+            assert h.snow_cm[sel].sum() == wy.snow_day[d], (y, d)
+        assert h.n_filled_t <= 24, y
+
+
 # ------------------------------------------------------------------------------------ lineage graph
 def test_lineage_graph_is_connected_and_every_dataset_is_checked():
     nodes, edges = prov.lineage()

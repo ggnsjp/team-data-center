@@ -62,6 +62,24 @@ checks = ["tests/test_data_register.py", "tests/test_weather.py", "tests/test_we
 refresh = "Once a year, after JMA finalises the previous year: extend YEARS in weather.py, run made_by, then --write."
 
 [[dataset]]
+id = "jma-hourly-sapporo"
+title = "JMA hourly temperature, precipitation, snowfall, wind and radiation, Sapporo (station 47412), January-March and November-December 2016-2025"
+storage = "git"
+paths = ["data/jma/sapporo_47412_hourly_*.csv"]
+terms = "JMA-PDTU-1.0"
+licence = "JMA website terms (Public Data Terms of Use 1.0, compatible with CC BY 4.0): credit the source and state the processing. Not MIT."
+attribution = "出典：気象庁ホームページ / Source: Japan Meteorological Agency website (see data/jma/README.md)"
+sources = ["https://www.data.jma.go.jp/obd/stats/etrn/view/hourly_s1.php?prec_no=14&block_no=47412",
+           "https://www.jma.go.jp/jma/kishou/info/coment.html"]
+made_by = "uv run python -m dcopt.heat.hourly 2016 2025"
+code = ["src/dcopt/heat/hourly.py"]
+processing = "Each day's hourly table (January-March, November-December) is parsed (parse_day) and written as one CSV per year (month, day, hour, t_c, precip_mm, snow_cm, wind_ms, rad_mj). Values are unchanged: JMA's '--' (none) is kept, quality marks after a value are dropped, a cell not observed is left empty. On loading, a missing temperature is interpolated in time and counted (Hours.n_filled_t)."
+used_by = ["src/dcopt/heat/design.py", "src/dcopt/heat/network.py", "experiments/heat_design_hours/run.py",
+           "experiments/heat_design_hours/check.py"]
+checks = ["tests/test_data_register.py", "tests/test_heat_design_hours.py"]
+refresh = "When the design-hour record should cover newer years: change YEARS in hourly.py, run made_by, then --write."
+
+[[dataset]]
 id = "jma-normals-sapporo"
 title = "JMA climate normals 1991-2020, Sapporo: monthly mean temperature and snowfall"
 storage = "code"

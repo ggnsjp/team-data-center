@@ -27,6 +27,15 @@ and adds:
                  sum_k L_ekt y_ek + M_et u_ed - sum_{d' in R_w} l_ed'tw <= M_et,  d in R_w   (kept warm)
                  l_edtw <= M_et u_ed                                     (only on d's own network)
                  sum_u r_u s_udtw + omega sum_e l_edtw <= W_dtw          (waste heat)
+  Design hours sizing "published" (default) sizes a pipe for the SUM of its users' peaks. "hourly"
+               (model v3, step B) takes each user's heat hour by hour on ten winters of Sapporo weather
+               (dcopt.heat.design): a pipe carries what its users draw TOGETHER in an hour, and the
+               central heat pump is sized the same way. Users of a profile class c share one hourly
+               shape psi_c (a share of their peak); only the hours r on the upper hull of the shapes
+               can set a size, so one row per design hour r is exact:
+                 sum_{u in c} q_u (g_u(a->b) + g_u(b->a)) - F_ec <= 0     (class c's peak load on e)
+                 sum_c psi_rc F_ec - sum_k cap_k y_ek <= 0                (capacity in design hour r)
+                 sum_{u in c} c_u z_ud - Z_dc <= 0,  sum_c psi_rc Z_dc - H_d <= 0  (central heat pump H_d)
   Solving      HiGHS by default (DCOPT_SOLVER=gurobi to use Gurobi when installed). On the full Ishikari
                instance `solve_kernel` (LP-guided kernel search, optional warm-started full MILP) is used,
                because the pipe-size choice makes the full MILP slow to close.
@@ -211,7 +220,11 @@ class Params:
                                      # also cover the worst DAY of weather-bearing scenarios (daily_peak_mw).
                                      # "free": no sizing floor — the optimizer trades pipe cost against
                                      # cold-year shedding (needs user_connection='decided').
-                                     # 管やヒートポンプのサイズ根拠：「公表」は最悪月、「頑健」は最悪日まで
+                                     # "hourly" (v3, step B): each user's hourly heat on ten winters of
+                                     # weather; pipes and the central heat pump carry what their users
+                                     # draw together in the design hours (dcopt.heat.design).
+                                     # 管やヒートポンプのサイズ根拠：「公表」は最悪月、「頑健」は最悪日まで、
+                                     # 「hourly」は時刻ごとの負荷の同時合計
     user_connection: str = "sized"   # "sized": each user's draw is hard-wired to the sizing peak (the
                                      # published convention); "decided" (extended formulation only): the
                                      # user's connection DN is a decision — a smaller connection throttles
@@ -227,6 +240,13 @@ class Params:
     loss_pipe_kind: str = "pair"     # "pair": two single pipes; "twin": both in one casing up to DN200
     loss_series: int = 2             # insulation series 1-3 of the published tables (2: the middle)
     burial_depth_m: float = 1.2      # pipe depth for the ground temperature (dcopt.heat.loss.BURIAL_DEPTH_M)
+    design_pct: float | None = 99.6  # sizing='hourly': annual percentile of the hourly temperature taken as the
+                                     # design temperature (colder hours are capped at it); None: no cap
+    coincidence: bool = True         # sizing='hourly': False sizes for the sum of the users' hourly peaks
+                                     # (to separate the new peaks from the coincidence)
+    design_max_hours: int = 64       # sizing='hourly': design-hour rows before neighbouring hours are merged
+    profile_class: dict | None = None   # sizing='hourly': kind of user -> profile class of dcopt.heat.design
+                                     # (None: its CLASS_OF_KIND); "flat" keeps a kind on v2's peak
     sizes: tuple = PIPE_SIZES
     supply_c: dict = field(default_factory=lambda: dict(SUPPLY_C))
     peak_factor: dict = field(default_factory=lambda: dict(PEAK_FACTOR))
@@ -519,6 +539,11 @@ class UserData:
     co2: np.ndarray         # U, t CO2 avoided per MWh delivered
     hp: np.ndarray          # U, heat-pump investment in yen (0 when off or not needed)
     cop: list               # U, COP or None (direct use)
+    f: np.ndarray | None = None       # U, design peak / worst-month mean: the spread of the duration curves
+    cls: np.ndarray | None = None     # U, sizing='hourly': the column of the user's profile class in psi
+    psi: np.ndarray | None = None     # rows x classes, sizing='hourly': each class's load in each design
+                                      # hour as a share of its peak (all ones without coincidence)
+    design: object | None = None      # sizing='hourly': the dcopt.heat.design.DesignHours behind psi
 
 
 def user_data(inst: Instance, P: Params, scens: list[Scenario],
@@ -538,9 +563,28 @@ def user_data(inst: Instance, P: Params, scens: list[Scenario],
     for w, sc in enumerate(scens):
         dem[:, :, w] = normals if sc.weather is None else \
             [sc.weather.monthly_demand(u.kind, u.annual_mwh) for u in inst.users]
-    fs = np.array([P.peak_factor[site.kind] for site in inst.users])
+    fs = np.array([P.peak_factor[site.kind] for site in inst.users], dtype=float)
     means = dem / np.array(HOURS)[None, :, None]              # U x T x W
     peak_w = means.max(axis=1) * fs[:, None]                  # U x W: each year's design peak
+    cls = psi = dh = None
+    if P.sizing == "hourly":
+        # model v3, step B: the design load of a user with an hourly profile is its annual demand
+        # times its class's peak per MWh/yr on the record's design hours (dcopt.heat.design); the
+        # fish farm and factories have no hourly data and keep v2's peak, drawn in every hour.
+        from dcopt.heat import design as dsg
+        kc = [(P.profile_class or dsg.CLASS_OF_KIND)[site.kind] for site in inst.users]
+        dh = dsg.design_hours(tuple(sorted({c for c in kc if c != dsg.FLAT})), P.alpha, P.design_pct,
+                              P.design_max_hours)
+        for u, (site, c) in enumerate(zip(inst.users, kc)):
+            if c != dsg.FLAT:
+                peak_w[u, :] = site.annual_mwh * dh.peak_per_mwh[c]
+        cols = list(dh.classes) + ([dsg.FLAT] if dsg.FLAT in kc else [])
+        cls = np.array([cols.index(c) for c in kc], dtype=int)
+        psi = np.c_[dh.psi, np.ones((dh.psi.shape[0], 1))] if dsg.FLAT in kc else dh.psi
+        if not P.coincidence:
+            psi = np.ones((1, len(cols)))                     # every user at its own peak together
+        top = means.max(axis=(1, 2)) if U else np.zeros(0)
+        fs = np.divide(peak_w.max(axis=1), top, out=fs, where=top > 0)
     if P.sizing == "robust":
         # cover the worst DAY of every weather-bearing scenario (daily_peak_mw), not just its worst
         # month; kinds without a daily peak (snow-melting, flat) keep their monthly peak.
@@ -578,7 +622,7 @@ def user_data(inst: Instance, P: Params, scens: list[Scenario],
     v = np.array([[P.fuel_yen_per_mwh(s.kerosene_yen_l) - P.power_yen_kwh * 1000 * elec[u] + P.carbon_yen_t * co2[u]
                    for s in scens] for u in range(U)]).reshape(U, len(scens))
     return UserData(dem, peak, peak_w, cap, r, elec, q, v, co2, hp,
-                    [P.per_kind(u.kind)["cop"] for u in inst.users])
+                    [P.per_kind(u.kind)["cop"] for u in inst.users], fs, cls, psi, dh)
 
 
 def waste_heat(inst: Instance, P: Params, scens: list[Scenario]) -> np.ndarray:
@@ -614,6 +658,8 @@ class Plan:
                                         # split; loss_model='pipe'; None for the flat share)
     loss_wt: np.ndarray | None = None   # W x T, MWh lost by the links kept warm, each link counted once
     loss_net: np.ndarray | None = None  # T, MWh lost per month if every built link were kept warm
+    hp_central_mw: np.ndarray | None = None   # D, sizing='hourly' in the central mode: each data center's
+                                              # central heat pump, sized on its users' coincident load
 
     @property
     def p(self) -> np.ndarray:
@@ -631,6 +677,8 @@ class Plan:
 
     @property
     def capex_hp(self) -> float:
+        if self.hp_central_mw is not None:        # sizing='hourly', central: one heat pump per data center
+            return float(self.P.hp_yen_per_mw_central * self.hp_central_mw.sum())
         if self.conn is None:
             return float(self.ud.hp @ self.x)
         # user_connection='decided': the heat pump is sized to the chosen connection capped by the
@@ -817,6 +865,11 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     if decided and not ext:
         raise ValueError("user_connection='decided' needs the extended formulation")
     pipe = P.loss_model == "pipe"         # (user_data above has checked the name through P.loss_energy)
+    hourly = P.sizing == "hourly"         # model v3, step B: design-hour rows instead of the sum of peaks
+    if hourly and (ext or decided):
+        raise ValueError("sizing='hourly' needs the aggregated formulation and user_connection='sized'")
+    shared_hp = hourly and P.mode == "central"   # one central heat pump per data center, on the coincident load
+    Cn, Rn = ud.psi.shape[1] if hourly else 0, ud.psi.shape[0] if hourly else 0   # classes, design hours
     G = K if ext else 1                  # commodity shares per arc and size (extended) or per arc
     oy, ox = 0, nE * K
     oz = ox + U
@@ -825,7 +878,10 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     oyu = osv + U * D * T * Wn            # connection-size binaries (user_connection='decided')
     ou = oyu + (U * K if decided else 0)  # loss_model='pipe': u_ed, data center d's users use link e
     ol = ou + (nE * D if pipe else 0)     # loss_model='pipe': l_edtw, MWh lost on e in month t of scenario w,
-    nv = ol + (nE * D * T * Wn if pipe else 0)   # made up by data center d
+    oF = ol + (nE * D * T * Wn if pipe else 0)   # made up by data center d
+    oZ = oF + (nE * Cn if hourly else 0)  # sizing='hourly': F_ec, class c's peak load on link e (MW)
+    oH = oZ + (D * Cn if shared_hp else 0)   # central: Z_dc, class c's peak heat served by data center d (MW)
+    nv = oH + (D if shared_hp else 0)     # central: H_d, data center d's central heat pump (MW)
     if pipe:
         Lekt = pipe_loss_mwh(P, length)                       # nE x K x T
         Mlt = Lekt.max(axis=1) if K else np.zeros((nE, T))    # nE x T: the loss of the largest size
@@ -848,6 +904,9 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     else:
         draw_uk = None
         cost[:, ox:oz] = P.own * P.crf_hp * ud.hp
+    if shared_hp:
+        cost[:, ox:oz] = 0.0               # the central heat pump is charged on its size H_d instead
+        cost[:, oH:nv] = P.own * P.crf_hp * P.hp_yen_per_mw_central
     for w in range(Wn):
         blockv = np.zeros((U, D, T, Wn))
         blockv[..., w] = -ud.v[:, w][:, None, None]
@@ -856,7 +915,7 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
             # the electricity (and its carbon) of making up the losses of scenario w
             lw = np.zeros((nE, D, T, Wn))
             lw[..., w] = cost_per_loss
-            cost[w, ol:nv] = lw.ravel()
+            cost[w, ol:oF] = lw.ravel()
 
     R, C, V, lo, hi = [], [], [], [], []
     r0 = 0
@@ -926,7 +985,7 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
             capE = np.empty((U, T, Wn, K))
             for w in range(Wn):
                 for u in range(U):
-                    fs_u = P.peak_factor[inst.users[u].kind]
+                    fs_u = ud.f[u]
                     for t in range(T):
                         capE[u, t, w] = [duration_energy(means_ud[u, t, w], HOURS[t], fs_u, c_uk[u, k])
                                          for k in range(K)]
@@ -962,10 +1021,38 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
         block(np.concatenate([lk, lk, np.repeat(lk, K)]),
               np.concatenate([og + ue * A + ee, og + ue * A + ee + nE, oy + np.repeat(ee, K) * K + kk]),
               np.concatenate([np.ones(2 * U * nE), -fits[np.repeat(ue, K), kk]]), U * nE, -np.inf, 0.0)
-        # (capacity) sum_u q_u (g_u(a->b) + g_u(b->a)) - sum_k cap_k y_ek <= 0
-        block(np.concatenate([ee, ee, np.repeat(np.arange(nE), K)]),
-              np.concatenate([og + ue * A + ee, og + ue * A + ee + nE, oy + np.arange(nE * K)]),
-              np.concatenate([ud.q[ue], ud.q[ue], -np.tile(cap_k, nE)]), nE, -np.inf, 0.0)
+        if not hourly:
+            # (capacity) sum_u q_u (g_u(a->b) + g_u(b->a)) - sum_k cap_k y_ek <= 0
+            block(np.concatenate([ee, ee, np.repeat(np.arange(nE), K)]),
+                  np.concatenate([og + ue * A + ee, og + ue * A + ee + nE, oy + np.arange(nE * K)]),
+                  np.concatenate([ud.q[ue], ud.q[ue], -np.tile(cap_k, nE)]), nE, -np.inf, 0.0)
+        else:
+            # (class load) sum_{u in c} q_u (g_u(a->b) + g_u(b->a)) - F_ec <= 0
+            rc = ee * Cn + ud.cls[ue]
+            block(np.concatenate([rc, rc, np.arange(nE * Cn)]),
+                  np.concatenate([og + ue * A + ee, og + ue * A + ee + nE, oF + np.arange(nE * Cn)]),
+                  np.concatenate([ud.q[ue], ud.q[ue], -np.ones(nE * Cn)]), nE * Cn, -np.inf, 0.0)
+            # (capacity in design hour r) sum_c psi_rc F_ec - sum_k cap_k y_ek <= 0, row e x Rn + r
+            er, rr, cc = (a.ravel() for a in np.meshgrid(np.arange(nE), np.arange(Rn), np.arange(Cn), indexing="ij"))
+            nz = ud.psi[rr, cc] != 0
+            e2, r2 = np.repeat(np.arange(nE), Rn), np.tile(np.arange(Rn), nE)
+            block(np.concatenate([(er * Rn + rr)[nz], np.repeat(e2 * Rn + r2, K)]),
+                  np.concatenate([(oF + er * Cn + cc)[nz], oy + np.repeat(e2, K) * K + np.tile(np.arange(K), nE * Rn)]),
+                  np.concatenate([ud.psi[rr, cc][nz], -np.tile(cap_k, nE * Rn)]), nE * Rn, -np.inf, 0.0)
+    if shared_hp:
+        # (class heat at d) sum_{u in c} c_u z_ud - Z_dc <= 0, c_u = alpha x peak_u (MW at the user)
+        c_u = P.alpha * ud.peak
+        rz = ud_d * Cn + ud.cls[ud_u]
+        block(np.concatenate([rz, np.arange(D * Cn)]),
+              np.concatenate([oz + ud_u * D + ud_d, oZ + np.arange(D * Cn)]),
+              np.concatenate([c_u[ud_u], -np.ones(D * Cn)]), D * Cn, -np.inf, 0.0)
+        # (central heat pump in design hour r) sum_c psi_rc Z_dc - H_d <= 0, row d x Rn + r
+        dr, rr, cc = (a.ravel() for a in np.meshgrid(np.arange(D), np.arange(Rn), np.arange(Cn), indexing="ij"))
+        nz = ud.psi[rr, cc] != 0
+        d2 = np.repeat(np.arange(D), Rn)
+        block(np.concatenate([(dr * Rn + rr)[nz], np.arange(D * Rn)]),
+              np.concatenate([(oZ + dr * Cn + cc)[nz], oH + d2]),
+              np.concatenate([ud.psi[rr, cc][nz], -np.ones(D * Rn)]), D * Rn, -np.inf, 0.0)
     # (demand and coverage) s_udtw - cap_utw z_ud <= 0
     idx = np.arange(U * D * T * Wn)
     su, sd, st = idx // (D * T * Wn), (idx // (T * Wn)) % D, (idx // Wn) % T
@@ -1019,7 +1106,7 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     ub[:osv] = 1.0
     if pipe:
         ub[ou:ol] = 1.0                                  # u_ed
-        ub[ol:nv] = (Mlt[:, None, :, None] * op[None, :, None, :]).ravel()   # l_edtw, 0 where d does not run
+        ub[ol:oF] = (Mlt[:, None, :, None] * op[None, :, None, :]).ravel()   # l_edtw, 0 where d does not run
     if decided:
         ub[oyu:ou] = 1.0                                 # connection binaries
         if P.sizing != "free":
@@ -1058,6 +1145,10 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
         offs["yu"] = oyu
     if pipe:
         offs["u"], offs["l"] = ou, ol
+    if hourly:
+        offs["F"] = oF
+    if shared_hp:
+        offs["Z"], offs["H"] = oZ, oH
     return Model(cost, Amat, np.concatenate(lo), np.concatenate(hi), lb, ub, integrality, offs, E, ud, Wc,
                  tie_cost(inst, P, nv, oz) if P.tie_yen_m > 0 else None, Lekt if pipe else None)
 
@@ -1207,12 +1298,12 @@ def _start(m: Model, plan: Plan, objective: str, own_opt, P: Params) -> np.ndarr
             if k >= 0:
                 v[o["yu"] + u * K + k] = 1.0
     v[o["s"]:o["s"] + plan.s.size] = plan.s.ravel()
+    g_full = np.zeros((U, 2 * nE))                   # the plan's shares on m's links
+    for j, e in enumerate(plan.E):
+        g_full[:, pos[e]], g_full[:, pos[e] + nE] = plan.g[:, j], plan.g[:, j + pn]
     if "u" in o:                                     # loss_model='pipe': u_ed and l_edtw of the start plan
         Tn, Wn = m.loss_ekt.shape[2], m.Wc.shape[2]
         y_full = v[o["y"]:o["x"]].reshape(nE, K)
-        g_full = np.zeros((U, 2 * nE))
-        for j, e in enumerate(plan.E):
-            g_full[:, pos[e]], g_full[:, pos[e] + nE] = plan.g[:, j], plan.g[:, j + pn]
         built = np.einsum("ekt,ek->et", m.loss_ekt, y_full)
         uses = link_use(g_full, plan.assign, nE, D)
         top = m.loss_ekt.max(axis=1)
@@ -1226,6 +1317,13 @@ def _start(m: Model, plan: Plan, objective: str, own_opt, P: Params) -> np.ndarr
                     lam[e, d, :, w] = np.maximum(0.0, built[e] - top[e] * (1.0 - uses[e, d]))
         v[o["u"]:o["l"]] = uses.ravel()
         v[o["l"]:o["l"] + lam.size] = lam.ravel()
+    if "F" in o:                                     # sizing='hourly': class loads F_ec, and Z_dc, H_d
+        F = class_loads(m.ud, g_full)
+        v[o["F"]:o["F"] + F.size] = F.ravel()
+    if "H" in o:
+        Z = dc_class_heat(m.ud, plan.assign, D, P.alpha)
+        v[o["Z"]:o["Z"] + Z.size] = Z.ravel()
+        v[o["H"]:o["H"] + D] = (Z @ m.ud.psi.T).max(axis=1) if D else 0.0
     if objective == "worst":
         v = np.r_[v, float(plan.net.min())]
     elif objective == "regret":
@@ -1275,7 +1373,55 @@ def solve(inst: Instance, P: Params, scens: list[Scenario], *, objective: str = 
         lam = xv[o["l"]:o["l"] + nE * D * T * Wn].reshape(nE, D, T, Wn)
         plan.loss_dc = np.clip(lam, 0.0, None).sum(axis=0)                 # D x T x W, the model's split
         plan.loss_wt, plan.loss_net = pipe_losses(m.loss_ekt, y, g, assign, m.Wc.sum(axis=1) > 0)
+    if "H" in o:                                     # sizing='hourly', central: the shared central heat pumps
+        plan.hp_central_mw = (dc_class_heat(m.ud, assign, D, P.alpha) @ m.ud.psi.T).max(axis=1) if D else np.zeros(0)
     return plan
+
+
+def class_loads(ud: UserData, g: np.ndarray) -> np.ndarray:
+    """nE x classes (sizing='hourly'): F_ec, the peak MW each profile class puts on each link, from
+    the commodity shares g (U x 2 nE, both directions of a link added as in the capacity rows)."""
+    nE = g.shape[1] // 2
+    on = g[:, :nE] + g[:, nE:]                                        # U x nE
+    F = np.zeros((nE, ud.psi.shape[1]))
+    for c in range(ud.psi.shape[1]):
+        mine = ud.cls == c
+        if mine.any():
+            F[:, c] = ud.q[mine] @ on[mine]
+    return F
+
+
+def dc_class_heat(ud: UserData, assign: np.ndarray, D: int, alpha: float) -> np.ndarray:
+    """D x classes (sizing='hourly'): Z_dc, the peak MW at the users of each class each data center serves."""
+    Z = np.zeros((D, ud.psi.shape[1]))
+    for u, d in enumerate(np.asarray(assign, int)):
+        if d >= 0:
+            Z[d, ud.cls[u]] += alpha * ud.peak[u]
+    return Z
+
+
+def link_design_loads(plan: Plan, ud: UserData | None = None) -> list[dict]:
+    """Every built link of a plan with the MW it must carry: in its worst design hour ('coincident')
+    and as the sum of its users' own peaks ('sum_of_peaks'), with the hour and the built capacity.
+    `ud` from user_data(..., Params(sizing='hourly')) recounts a plan sized another way."""
+    ud = ud if ud is not None else plan.ud
+    if ud.psi is None:
+        raise ValueError("link_design_loads needs user data made with sizing='hourly'")
+    F = class_loads(ud, plan.g)
+    cap_k = np.array([s.capacity_mw(plan.P.dT) for s in plan.P.sizes])
+    out = []
+    for e, (a, b) in enumerate(plan.E):
+        if plan.y[e].max() < 0.5:
+            continue
+        k = int(np.argmax(plan.y[e]))
+        loads = ud.psi @ F[e]
+        r = int(np.argmax(loads))
+        rows = getattr(ud.design, "rows", None)
+        out.append({"link": (a, b), "m": float(plan.inst.dist[a, b]), "dn": plan.P.sizes[k].dn,
+                    "cap_mw": float(cap_k[k]), "coincident_mw": float(loads[r]), "sum_of_peaks_mw": float(F[e].sum()),
+                    "hour": rows[r][0] if rows is not None and len(rows) == len(loads) else "",
+                    "smallest_dn": next((s.dn for s, c in zip(plan.P.sizes, cap_k) if c >= loads[r] - 1e-9), None)})
+    return out
 
 
 def link_use(g: np.ndarray, assign: np.ndarray, nE: int, D: int) -> np.ndarray:
@@ -1729,4 +1875,16 @@ def assumptions_table(P: Params) -> list[dict]:
     ]
     rows += [(f"supply_{k}", f"必要温度：{KINDS[k][0]}", f"Supply temperature: {KINDS[k][1]}", v, "C", SUPPLY_BASIS[k])
              for k, v in P.supply_c.items()]
+    if P.sizing == "hourly":
+        from dcopt.heat import design as dsg
+        flat = [k for k, c in (P.profile_class or dsg.CLASS_OF_KIND).items() if c == dsg.FLAT]
+        rows = [r if r[0] != "peak" else (
+            "peak", "ピーク係数（時刻別の形を使わない種類だけ）", "Peak factors (only the kinds of user without an hourly "
+            "profile)", ", ".join(f"{k} {P.peak_factor[k]:g}" for k in flat), "", PEAK_BASIS) for r in rows]
+        rows += [("design_hours", "設計時刻（時刻ごとの負荷）", "Design hours (hourly loads)",
+                  "none" if P.design_pct is None else f"{P.design_pct:g} %", "",
+                  dsg.DESIGN_BASIS + ("" if P.coincidence else "; coincidence off: each pipe carries the sum of "
+                                      "its users' hourly peaks"))]
+        rows += [(f"class_{c}", f"時刻別の形：{c}", f"Hourly profile: {c}", "", "", basis)
+                 for c, (_, basis) in dsg.CLASSES.items()]
     return [{"key": a, "ja": b, "en": c, "value": v, "unit": u, "basis": bs} for a, b, c, v, u, bs in rows]
