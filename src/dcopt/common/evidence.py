@@ -296,7 +296,13 @@ ITEMS: list[Item] = [
           "(supercomputers and AI training apart). But they use about half of their capacity: a world load factor of "
           "49 % in 2024; about 50 % of rack power in Japanese colocation"),
          ("一定という形は妥当、水準は公表値より高い", "the constant shape is supported; the level is above published values"),
-         ("半分にすると純便益は93.8から80.4（百万円/年）", "at half the load the net benefit goes from 93.8 to 80.4 M yen a year"),
+         ("半分にすると純便益は93.8から80.4（百万円/年）。公表値は排熱を月ごとに収支させている。時刻ごとに守り、各需要家に"
+          "ピークの取り分を配って残りを自前のボイラーでまかなうと（モデル v3 の第3段階）、第2段階の計画は低温ループで89.7から88.1、"
+          "集中方式で84.8から77.2",
+          "at half the load the net benefit goes from 93.8 to 80.4 M yen a year. The published numbers balance the waste "
+          "heat by the month. Held hour by hour, with a share of its peak for every user and the user's own boiler for "
+          "the rest (model v3, step C), step B's plans go from 89.7 to 88.1 (ambient loop) and from 84.8 to 77.2 "
+          "(central network)"),
          (S_JDCC, S_IEA)),
     Item(1, ("carnot_eff", "cop_cap"),
          ("ヒートポンプの効率", "Heat-pump efficiency"),
@@ -515,9 +521,12 @@ SUMMARY = [
      "**The kerosene replaced and its price.** Between 7.6 and 8.7 kWh of heat per litre the net benefit is 115.0 to "
      "80.7; with 135 yen/L in the low-price scenario 112.2; with electricity at 30 to 34 yen/kWh 87.4 to 82.4."),
     ("**排熱の量と熱損失の影響は小さい。** 排熱は余っているので、回収率0.33で84.3、データセンターの電力を半分にして80.4、"
-     "熱損失を2 %から3.7〜4.5 %にして92.0。",
+     "熱損失を2 %から3.7〜4.5 %にして92.0。余っているのは月単位で見た場合で、時刻ごとに守ると、ピークの時間帯の不足で"
+     "低温ループは1.6、集中方式は7.6（百万円/年）減る（モデル v3 の第3段階）。",
      "**The amount of waste heat and the heat loss matter least.** Waste heat is in surplus: a recovery share of 0.33 "
-     "gives 84.3, half the data-center load 80.4, and a heat loss of 3.7 to 4.5 % instead of 2 % gives 92.0."),
+     "gives 84.3, half the data-center load 80.4, and a heat loss of 3.7 to 4.5 % instead of 2 % gives 92.0. The "
+     "surplus is by the month: held hour by hour, the peak hours take 1.6 M yen a year from the ambient loop and 7.6 "
+     "from the central network (model v3, step C)."),
 ]
 
 

@@ -425,6 +425,7 @@ downloads map data reads it.
 - Heat loss of the plans' own pipes: `uv run python scripts/export_heat_network_v2.py`, then `uv run python experiments/heat_loss_check/run.py`
 - Model v3, step A, the heat loss charged per built pipe: `uv run python experiments/heat_loss_model/run.py`
 - Model v3, step B, pipes and the central heat pump sized on design hours: `uv run python experiments/heat_design_hours/run.py`
+- Model v3, step C, the waste heat held hour by hour: `uv run python experiments/heat_waste_hours/run.py`
 - HiGHS against Gurobi on the full theme-1 model: `uv run python experiments/solver_compare/run.py` (Gurobi is optional; without it, `--solvers highs`)
 - Theme 2, the global-solver cross-check (Gurobi is optional): `uv run --extra gurobi python experiments/grid_global/run.py --download`
 

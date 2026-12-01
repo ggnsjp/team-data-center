@@ -75,7 +75,7 @@ made_by = "uv run python -m dcopt.heat.hourly 2016 2025"
 code = ["src/dcopt/heat/hourly.py"]
 processing = "Each day's hourly table (January-March, November-December) is parsed (parse_day) and written as one CSV per year (month, day, hour, t_c, precip_mm, snow_cm, wind_ms, rad_mj). Values are unchanged: JMA's '--' (none) is kept, quality marks after a value are dropped, a cell not observed is left empty. On loading, a missing temperature is interpolated in time and counted (Hours.n_filled_t)."
 used_by = ["src/dcopt/heat/design.py", "src/dcopt/heat/network.py", "experiments/heat_design_hours/run.py",
-           "experiments/heat_design_hours/check.py"]
+           "experiments/heat_design_hours/check.py", "experiments/heat_waste_hours/run.py"]
 checks = ["tests/test_data_register.py", "tests/test_heat_design_hours.py"]
 refresh = "When the design-hour record should cover newer years: change YEARS in hourly.py, run made_by, then --write."
 

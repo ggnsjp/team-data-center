@@ -423,6 +423,7 @@ uv run pytest                                          # テスト（地図デ�
 - 計画の導管そのものの熱損失：`uv run python scripts/export_heat_network_v2.py` のあと `uv run python experiments/heat_loss_check/run.py`
 - モデル v3 の第1段階、熱損失を引いた管ごとに数える：`uv run python experiments/heat_loss_model/run.py`
 - モデル v3 の第2段階、管と集中方式のヒートポンプの大きさを、時刻ごとの負荷（設計時刻）で決める：`uv run python experiments/heat_design_hours/run.py`
+- モデル v3 の第3段階、排熱の収支を時刻ごとに守る：`uv run python experiments/heat_waste_hours/run.py`
 - テーマ1の全体モデルでのHiGHSとGurobiの比較：`uv run python experiments/solver_compare/run.py`（Gurobiは任意。なければ `--solvers highs`）
 - テーマ2、大域ソルバーによる照合（Gurobiは任意）：`uv run --extra gurobi python experiments/grid_global/run.py --download`
 

@@ -132,70 +132,71 @@ flowchart LR
   n28["src/dcopt/heat/design.py"]
   n29["experiments/heat_design_hours/run.py"]
   n30["experiments/heat_design_hours/check.py"]
-  n31{"tests/test_heat_design_hours.py"}
-  n32[("JMA climate normals 1991-2020, Sapporo: monthly mean temperature and snowfall")]
-  n33>"www.data.jma.go.jp/obd/stats/etrn/view/nml_sf…"]
-  n35["src/dcopt/heat/v1.py"]
-  n36{"tests/test_coefficients.py"}
-  n37[("Model parameters: prices, efficiencies, temperatures, pipe costs, peak factors")]
-  n38>"docs/data-sources.md"]
-  n39>"docs/input-evidence.md"]
-  n41["experiments/input_sensitivity/run.py"]
-  n42["experiments/heat_loss_check/run.py"]
-  n43{"tests/test_evidence.py"}
-  n44{"tests/test_heat_loss.py"}
-  n45[("OpenStreetMap: boundary, road network, facilities and candidate heat users for the study area")]
-  n46(["ODbL-1.0"])
-  n47>"www.openstreetmap.org/copyright"]
-  n50["scripts/fetch_data.py"]
-  n51["src/dcopt/common/geo.py"]
-  n52["app/pages/1_Warm_Ishikari.py"]
-  n53["app/pages/2_Warm_Ishikari_Map.py"]
-  n54[("PGLib-OPF benchmark power systems (six cases, 14 to 300 buses)")]
-  n55(["CC-BY-4.0"])
-  n56>"github.com/power-grid-lib/pglib-opf"]
-  n57>"arxiv.org/abs/1908.02788"]
-  n59["src/dcopt/grid/cases.py"]
-  n60["src/dcopt/grid/hosting.py"]
-  n61["experiments/grid_hosting/run.py"]
-  n62["app/pages/5_Grid_Hosting.py"]
-  n63["scripts/render_theme_animations.py"]
-  n64{"tests/test_grid_cases.py"}
-  n65{"tests/test_grid_hosting.py"}
-  n66[("Built-in illustrative power systems: a two-bus line, a five-bus ring and an eight-bus feeder")]
-  n68{"tests/test_grid_app.py"}
-  n69[("OpenStreetMap: transmission lines, substations and power plants around the study area")]
-  n71["src/dcopt/siting/gridmap.py"]
-  n72["scripts/export_siting.py"]
-  n73["app/pages/6_Siting.py"]
-  n74{"tests/test_siting.py"}
-  n75[("Hokkaido area supply and demand records, 30-minute values (from April 2024)")]
-  n76(["HEPCO-NW-site-terms"])
-  n77>"www.hepco.co.jp/network/con_service/public_do…"]
-  n78>"www.hepco.co.jp/network/using/legal.html"]
-  n80["src/dcopt/matching/records.py"]
-  n81["src/dcopt/matching/score.py"]
-  n82["src/dcopt/matching/system.py"]
-  n83["src/dcopt/matching/portfolio.py"]
-  n84["app/pages/7_Matching.py"]
-  n85["scripts/export_matching.py"]
-  n86["scripts/render_matching_figure.py"]
-  n87{"tests/test_matching.py"}
-  n88{"tests/test_matching_app.py"}
-  n89[("Siting study: candidate sites, the heat value of each and its distance to the grid")]
-  n90(["MIT + ODbL-1.0"])
-  n92["src/dcopt/siting/candidates.py"]
-  n93["src/dcopt/siting/heat_value.py"]
-  n94["src/dcopt/siting/model.py"]
-  n95{"tests/test_siting_app.py"}
-  n96[("Generated results: experiment outputs, proposal exports and map exports")]
-  n97(["MIT + ODbL-1.0 where maps are drawn"])
-  n100["scripts/export_proposals.py"]
-  n101["scripts/export_heat_story.py"]
-  n102["app/pages/3_Warm_Ishikari_Proposals.py"]
-  n103{"tests/test_proposal.py"}
-  n104{"tests/test_properties.py"}
-  n105{"tests/test_bruteforce.py"}
+  n31["experiments/heat_waste_hours/run.py"]
+  n32{"tests/test_heat_design_hours.py"}
+  n33[("JMA climate normals 1991-2020, Sapporo: monthly mean temperature and snowfall")]
+  n34>"www.data.jma.go.jp/obd/stats/etrn/view/nml_sf…"]
+  n36["src/dcopt/heat/v1.py"]
+  n37{"tests/test_coefficients.py"}
+  n38[("Model parameters: prices, efficiencies, temperatures, pipe costs, peak factors")]
+  n39>"docs/data-sources.md"]
+  n40>"docs/input-evidence.md"]
+  n42["experiments/input_sensitivity/run.py"]
+  n43["experiments/heat_loss_check/run.py"]
+  n44{"tests/test_evidence.py"}
+  n45{"tests/test_heat_loss.py"}
+  n46[("OpenStreetMap: boundary, road network, facilities and candidate heat users for the study area")]
+  n47(["ODbL-1.0"])
+  n48>"www.openstreetmap.org/copyright"]
+  n51["scripts/fetch_data.py"]
+  n52["src/dcopt/common/geo.py"]
+  n53["app/pages/1_Warm_Ishikari.py"]
+  n54["app/pages/2_Warm_Ishikari_Map.py"]
+  n55[("PGLib-OPF benchmark power systems (six cases, 14 to 300 buses)")]
+  n56(["CC-BY-4.0"])
+  n57>"github.com/power-grid-lib/pglib-opf"]
+  n58>"arxiv.org/abs/1908.02788"]
+  n60["src/dcopt/grid/cases.py"]
+  n61["src/dcopt/grid/hosting.py"]
+  n62["experiments/grid_hosting/run.py"]
+  n63["app/pages/5_Grid_Hosting.py"]
+  n64["scripts/render_theme_animations.py"]
+  n65{"tests/test_grid_cases.py"}
+  n66{"tests/test_grid_hosting.py"}
+  n67[("Built-in illustrative power systems: a two-bus line, a five-bus ring and an eight-bus feeder")]
+  n69{"tests/test_grid_app.py"}
+  n70[("OpenStreetMap: transmission lines, substations and power plants around the study area")]
+  n72["src/dcopt/siting/gridmap.py"]
+  n73["scripts/export_siting.py"]
+  n74["app/pages/6_Siting.py"]
+  n75{"tests/test_siting.py"}
+  n76[("Hokkaido area supply and demand records, 30-minute values (from April 2024)")]
+  n77(["HEPCO-NW-site-terms"])
+  n78>"www.hepco.co.jp/network/con_service/public_do…"]
+  n79>"www.hepco.co.jp/network/using/legal.html"]
+  n81["src/dcopt/matching/records.py"]
+  n82["src/dcopt/matching/score.py"]
+  n83["src/dcopt/matching/system.py"]
+  n84["src/dcopt/matching/portfolio.py"]
+  n85["app/pages/7_Matching.py"]
+  n86["scripts/export_matching.py"]
+  n87["scripts/render_matching_figure.py"]
+  n88{"tests/test_matching.py"}
+  n89{"tests/test_matching_app.py"}
+  n90[("Siting study: candidate sites, the heat value of each and its distance to the grid")]
+  n91(["MIT + ODbL-1.0"])
+  n93["src/dcopt/siting/candidates.py"]
+  n94["src/dcopt/siting/heat_value.py"]
+  n95["src/dcopt/siting/model.py"]
+  n96{"tests/test_siting_app.py"}
+  n97[("Generated results: experiment outputs, proposal exports and map exports")]
+  n98(["MIT + ODbL-1.0 where maps are drawn"])
+  n101["scripts/export_proposals.py"]
+  n102["scripts/export_heat_story.py"]
+  n103["app/pages/3_Warm_Ishikari_Proposals.py"]
+  n104{"tests/test_proposal.py"}
+  n105{"tests/test_properties.py"}
+  n106{"tests/test_bruteforce.py"}
   n0 -->|under| n1
   n2 -->|feeds| n0
   n0 -->|used_by| n4
@@ -228,89 +229,90 @@ flowchart LR
   n24 -->|used_by| n4
   n24 -->|used_by| n29
   n24 -->|used_by| n30
+  n24 -->|used_by| n31
   n21 -->|checks| n24
-  n31 -->|checks| n24
+  n32 -->|checks| n24
   n6 -->|pins| n24
-  n32 -->|under| n13
-  n33 -->|feeds| n32
-  n32 -->|used_by| n35
-  n32 -->|used_by| n17
-  n32 -->|used_by| n4
-  n21 -->|checks| n32
-  n36 -->|checks| n32
-  n37 -->|under| n1
-  n38 -->|feeds| n37
-  n39 -->|feeds| n37
-  n37 -->|used_by| n4
-  n37 -->|used_by| n18
-  n37 -->|used_by| n41
-  n37 -->|used_by| n42
-  n5 -->|checks| n37
-  n36 -->|checks| n37
-  n43 -->|checks| n37
-  n44 -->|checks| n37
-  n45 -->|under| n46
-  n47 -->|feeds| n45
-  n50 -->|makes| n45
-  n51 -->|makes| n45
-  n45 -->|used_by| n35
-  n45 -->|used_by| n4
-  n45 -->|used_by| n52
-  n45 -->|used_by| n53
-  n5 -->|checks| n45
-  n54 -->|under| n55
-  n56 -->|feeds| n54
-  n57 -->|feeds| n54
-  n59 -->|makes| n54
-  n54 -->|used_by| n60
-  n54 -->|used_by| n61
-  n54 -->|used_by| n62
-  n54 -->|used_by| n63
-  n64 -->|checks| n54
-  n65 -->|checks| n54
-  n66 -->|under| n1
-  n66 -->|used_by| n60
-  n66 -->|used_by| n62
-  n64 -->|checks| n66
-  n65 -->|checks| n66
-  n68 -->|checks| n66
-  n69 -->|under| n46
-  n47 -->|feeds| n69
-  n71 -->|makes| n69
-  n69 -->|used_by| n72
-  n69 -->|used_by| n73
-  n69 -->|used_by| n63
-  n74 -->|checks| n69
-  n75 -->|under| n76
-  n77 -->|feeds| n75
-  n78 -->|feeds| n75
-  n80 -->|makes| n75
-  n75 -->|used_by| n81
-  n75 -->|used_by| n82
-  n75 -->|used_by| n83
-  n75 -->|used_by| n84
-  n75 -->|used_by| n85
-  n75 -->|used_by| n86
-  n87 -->|checks| n75
-  n88 -->|checks| n75
-  n89 -->|under| n90
-  n72 -->|makes| n89
-  n92 -->|makes| n89
-  n93 -->|makes| n89
-  n94 -->|makes| n89
-  n89 -->|used_by| n73
-  n89 -->|used_by| n63
-  n74 -->|checks| n89
-  n95 -->|checks| n89
-  n96 -->|under| n97
-  n19 -->|makes| n96
-  n100 -->|makes| n96
-  n101 -->|makes| n96
-  n96 -->|used_by| n102
-  n96 -->|used_by| n63
-  n103 -->|checks| n96
-  n104 -->|checks| n96
-  n105 -->|checks| n96
+  n33 -->|under| n13
+  n34 -->|feeds| n33
+  n33 -->|used_by| n36
+  n33 -->|used_by| n17
+  n33 -->|used_by| n4
+  n21 -->|checks| n33
+  n37 -->|checks| n33
+  n38 -->|under| n1
+  n39 -->|feeds| n38
+  n40 -->|feeds| n38
+  n38 -->|used_by| n4
+  n38 -->|used_by| n18
+  n38 -->|used_by| n42
+  n38 -->|used_by| n43
+  n5 -->|checks| n38
+  n37 -->|checks| n38
+  n44 -->|checks| n38
+  n45 -->|checks| n38
+  n46 -->|under| n47
+  n48 -->|feeds| n46
+  n51 -->|makes| n46
+  n52 -->|makes| n46
+  n46 -->|used_by| n36
+  n46 -->|used_by| n4
+  n46 -->|used_by| n53
+  n46 -->|used_by| n54
+  n5 -->|checks| n46
+  n55 -->|under| n56
+  n57 -->|feeds| n55
+  n58 -->|feeds| n55
+  n60 -->|makes| n55
+  n55 -->|used_by| n61
+  n55 -->|used_by| n62
+  n55 -->|used_by| n63
+  n55 -->|used_by| n64
+  n65 -->|checks| n55
+  n66 -->|checks| n55
+  n67 -->|under| n1
+  n67 -->|used_by| n61
+  n67 -->|used_by| n63
+  n65 -->|checks| n67
+  n66 -->|checks| n67
+  n69 -->|checks| n67
+  n70 -->|under| n47
+  n48 -->|feeds| n70
+  n72 -->|makes| n70
+  n70 -->|used_by| n73
+  n70 -->|used_by| n74
+  n70 -->|used_by| n64
+  n75 -->|checks| n70
+  n76 -->|under| n77
+  n78 -->|feeds| n76
+  n79 -->|feeds| n76
+  n81 -->|makes| n76
+  n76 -->|used_by| n82
+  n76 -->|used_by| n83
+  n76 -->|used_by| n84
+  n76 -->|used_by| n85
+  n76 -->|used_by| n86
+  n76 -->|used_by| n87
+  n88 -->|checks| n76
+  n89 -->|checks| n76
+  n90 -->|under| n91
+  n73 -->|makes| n90
+  n93 -->|makes| n90
+  n94 -->|makes| n90
+  n95 -->|makes| n90
+  n90 -->|used_by| n74
+  n90 -->|used_by| n64
+  n75 -->|checks| n90
+  n96 -->|checks| n90
+  n97 -->|under| n98
+  n19 -->|makes| n97
+  n101 -->|makes| n97
+  n102 -->|makes| n97
+  n97 -->|used_by| n103
+  n97 -->|used_by| n64
+  n104 -->|checks| n97
+  n105 -->|checks| n97
+  n106 -->|checks| n97
 ```
 <!-- lineage:end -->
 

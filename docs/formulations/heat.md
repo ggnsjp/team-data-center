@@ -383,7 +383,7 @@ Because the design temperature caps the cold hours, every class that runs in a c
 - A connection smaller than the user's peak, with the user's own boiler for the rest. The snow-melting guideline of the Civil Engineering Research Institute for Cold Region studies this for road heating: renewable heat for a base load of 74 or 105 W/m² out of 250, and a boiler for the peak.
 - Heating outside the hours of the table (frost protection at night, warming up before opening), and school and public holidays.
 - Storage at the users or in the network, which would flatten the peaks.
-- **The waste heat in a design hour.** The model still balances waste heat by the month. In its worst design hour the published ambient plan, with every user at its peak, draws 5.1 MW of waste heat from data center No. 1, which gives off 3.6 MW at its low IT load and 6.0 MW at its high one. Step B's plans draw 4.6 MW (ambient loop) and 6.2 MW (central network). A row for the waste heat in each design hour, or storage, would be a further step.
+- **The waste heat in a design hour.** Step B still balances waste heat by the month. In its worst design hour the published ambient plan, with every user at its peak, draws 5.1 MW of waste heat from data center No. 1, which gives off 3.6 MW at its low IT load and 6.0 MW at its high one. Step B's plans draw 4.6 MW (ambient loop) and 6.2 MW (central network). Step C, below, holds the waste heat hour by hour.
 
 **Checks** (`tests/test_heat_design_hours.py`).
 - A made-up JMA page with its columns in another order is parsed by its header; `--`, traces, missing cells and quality marks are read as documented.
@@ -425,13 +425,99 @@ What the table says:
 - **With HiGHS**, the default, and 60 s per MILP, the searches without step A's losses return the same plans (89.0 for the ambient loop, 84.8 for the central network; the DN300 plan was not run). With the losses its search of the central network stops at 62.2, on the larger model, as in step A; counted with the losses, B's build again gives 85.9.
 - Every plan of the table was counted again from its saved pipes and connections, and gives the value in the results file (`experiments/heat_design_hours/check.py`).
 
+### Step C: the waste heat hour by hour (`waste_balance="hourly"`)
+
+Steps A and B balance each data center's waste heat by the month, as version 2 does. A data center gives off its heat at a steady rate, and its users draw most of theirs in a few cold hours. Step B showed the gap: in their worst design hour its plans draw 4.6 MW (ambient loop) and 6.2 MW (central network) from data center No. 1, which gives off 3.6 MW at its low IT load and 6.0 MW at its high one. Step C holds the waste heat hour by hour, with no storage. It needs the hourly loads of step B (`sizing="hourly"`).
+
+**Shares of the peak.** In each scenario every connected user gets a share of its peak from the network. The user draws its load up to that share, and its own boiler covers the rest. The model already counts on the users' boilers: heat that the network does not deliver is heat still made with kerosene.
+- $a_{ud\omega} \ge 0$: MW of heat at user $u$ that data center $d$ supplies at the user's peak in scenario $\omega$, with $a_{ud\omega} \le c_u\,z_{ud}$, where $c_u$ is the user's sized peak. It is 0 where $d$ does not run in $\omega$.
+- **Waste heat in an hour of full draw:** $\sum_{u \in p} \rho_u\,a_{ud\omega} \le S_{d\omega}$ for every data center $d$, scenario $\omega$ and set $p$.
+  - $S_{d\omega}$: the waste heat $d$ gives off, its IT load times the recoverable share (MW).
+  - $\rho_u$: MW of waste heat per MW of heat at the user. It is what the user puts on the pipes at its peak, with the flat loss share as the margin for the pipes' loss, less the central heat pump's electricity in the central network.
+  - $p$: a set of profile classes that draw heat in the same hour, the largest such sets on the record (`design.DesignHours.on`). In such an hour every user of these classes may be drawing its whole share.
+  - A user never draws more than its share, so these rows hold the balance in every hour of the record, not only in the design hours.
+- `firm_peak=True` gives every connected user its whole peak in every scenario in which its data center runs: $a_{ud\omega} = c_u\,z_{ud}$. No boiler helps at the peak.
+- Pipes, the users' heat pumps and the central heat pump stay sized for the whole peaks, as in step B. The waste heat is still balanced by the month as well.
+
+**Heat with a share.** A user whose share is $\pi$ times its peak gets from the network, in month $t$, what its hourly load capped at the share adds up to: the month's demand times
+```math
+\phi_{ct}(\pi) = \frac{\sum_{h \in t} \min(\psi_{hc},\, \pi)}{\sum_{h \in t} \psi_{hc}}
+```
+- The sums run over the hours $h$ of month $t$ in the ten winters; $\psi_{hc}$ is the load of class $c$ in hour $h$ as a share of its peak (`design.capped_energy`).
+- $\phi$ is 0 at $\pi = 0$ and 1 at $\pi = 1$, and it bends down: the first part of the peak carries most of the heat.
+- The model follows the curve from below, by the straight lines through its values at 13 shares (0, 5, 10, 15, 20, 30, …, 100 %): $\sum_d s_{udt\omega} \le \sigma_{ut\omega k} \sum_d a_{ud\omega} + \iota_{ut\omega k}\,x_u$ for every line $k$ (`network.share_lines`). It never counts more heat than the curve gives.
+- From April to October there are no hourly data, and the fish farm and the factories have no hourly profile. There the curve is the monthly model's own (`duration_energy`).
+
+**How much heat a share gives.** The part of January's heat that a user still gets from the network at a share of its peak ($\phi$ on the ten winters):
+
+| Kind of user | 30 % of the peak | 50 % | 70 % | 90 % |
+|---|---|---|---|---|
+| greenhouses | 39 % | 65 % | 88 % | 99 % |
+| road heating | 30 % | 50 % | 70 % | 90 % |
+| hospitals | 39 % | 65 % | 89 % | 99 % |
+| public buildings | 41 % | 68 % | 91 % | 99 % |
+| schools | 42 % | 69 % | 92 % | 100 % |
+| pools and sports centres | 37 % | 62 % | 87 % | 99 % |
+| hot springs and baths | 37 % | 62 % | 86 % | 99 % |
+| hotels | 36 % | 60 % | 84 % | 99 % |
+
+- In January, the coldest month, half of its peak gives a building 60 to 69 % of its heat, and 70 % of its peak gives 84 to 92 %. In the milder months a share gives more.
+- Road heating runs at its design output or not at all, so half the output is counted as half the heat.
+- The classes that draw in the same hour form two sets on the record: all but the schools, and all but the greenhouses. They are the classes at their peak in step B's two design hours.
+- The straight lines stay within 0.7 % of the month's heat under the curve.
+- The monthly model's demand and the hourly loads agree over the winter, not month by month. The heat counted with a share is therefore also kept to the share drawn in every hour of the month.
+
+**Not modelled.**
+- Storage at the data centers, at the users or in the network.
+- Passing one user's unused share on to another within the hour. A share is fixed for a scenario.
+- A smaller connection or heat pump for a user that never gets its whole peak.
+
+**Checks** (`tests/test_heat_waste_hours.py`).
+- The curve of the heat a capped load gets runs from 0 to 1 and bends down, for every class and month; for road heating it is the straight line; one value is computed by hand.
+- Greenhouses and schools never draw in the same hour, and a hospital draws with either.
+- One hospital on a data center that gives off half of what it draws at its peak, and 0.8 of it at the high IT load: its shares are 0.5 and 0.8 of its peak, the draw in the design hour equals the waste heat, and each winter month's deliveries match the curve by hand.
+- The straight lines lie on or under the exact curve, within 3 % of it.
+- A greenhouse and a school each get their whole peak from a data center that covers only the larger of the two. Two hospitals have to share.
+- With `firm_peak` a user whose whole peak is not covered is not connected. With the peak covered, the plan is the plan with shares.
+- With heat to spare the hourly balance changes nothing.
+- A plan gives a start for the full model that meets every row; kernel search and the evaluation of a fixed build run, also with step A's losses.
+
+**Size.** On the Ishikari instance the rows grow from 21,966 to 35,034 (35,078 in the central mode) and the nonzeros from 142,236 to 255,096 (255,404): 800 shares, 32 rows for the waste heat in an hour of full draw, and 12,236 lines, 5.1 for each user, month and scenario.
+
+**Results** (`experiments/heat_waste_hours`, the published scenarios and search, `network.seeded_plan`; Gurobi 14.0 with 120 s per MILP on a 16-thread machine, 670 s in all; run 2026-12-01, commit 55de4fe; `results/heat_waste_hours/20261201-132222`)
+
+Every build is counted under every rule, with its pipes and connections kept. The table gives the best build found for each rule, and step B's best build counted with the waste heat hour by hour. Money in M yen a year.
+
+| Mode | Waste heat | Sites | Pipe (km) | Net benefit | Heat delivered (MWh/yr) | Part of the users' peaks covered at the low / high IT load |
+|---|---|---|---|---|---|---|
+| Ambient loop | by the month (step B) | 9 | 6.8 | 89.7 | 16,000 | |
+| Ambient loop | hour by hour, step B's build | 9 | 6.8 | 87.6 | 15,841 | 80 % / 100 % |
+| Ambient loop | hour by hour, made again (C) | 8 | 6.6 | 88.1 | 15,546 | 86 % / 100 % |
+| Ambient loop | hour by hour, whole peaks (`firm_peak`) | 8 | 7.3 | 81.8 | 15,600 | 100 % / 100 % |
+| Ambient loop | A + B + C (losses per pipe) | 8 | 6.6 | 88.1 | 15,546 | 86 % / 100 % |
+| Central 60 °C | by the month (step B) | 16 | 9.6 | 84.8 | 20,916 | |
+| Central 60 °C | hour by hour, step B's build | 16 | 9.6 | 73.3 | 19,848 | 66 % / 97 % |
+| Central 60 °C | hour by hour, made again (C) | 16 | 11.4 | 77.2 | 21,051 | 96 % / 100 % |
+| Central 60 °C | hour by hour, whole peaks (`firm_peak`) | 16 | 11.0 | 76.4 | 20,516 | 100 % / 100 % |
+| Central 60 °C | A + B + C (losses per pipe) | 16 | 10.9 | 77.2 | 20,660 | 97 % / 100 % |
+
+What the table says:
+- **Ambient loop: the same pipes are worth 87.6 instead of 89.7.** Data center No. 1 gives off 3.6 MW at its low IT load, and its users' whole peaks draw 4.6 MW. At the low IT load they get 78 % of their peaks and still 98 % of their heat (15,682 of 16,000 MWh).
+- **Central network: the same pipes are worth 73.3 instead of 84.8.** The central heat pump at data center No. 1 draws 6.2 MW at its users' whole peaks. The data center gives off 3.6 MW at its low IT load and 6.0 MW at its high one. At the low IT load the users get 64 % of their peaks and 90 % of their heat (18,793 of 20,916 MWh).
+- **Made again, the central network takes heat from the Sakura data center: 77.2.** Sakura serves 10 of the 16 sites, data center No. 1 four and ZED two, over 11.4 km of pipe instead of 9.6. One school leaves and one public building joins. Every user then gets its whole peak, except Sakura's at the low IT load (92 % of their peaks: 3.0 MW given off for 3.3 MW).
+- **Made again, the ambient loop loses one public building: 88.1.** Seven of its eight users get 81 to 90 % of their peak at the low IT load.
+- **The boiler at the peak is worth 6.3 M yen a year to the ambient loop and 0.8 to the central network.** With the whole peak for every user the plans are worth 81.8 and 76.4. The ambient loop then also has to take heat from the Sakura data center, over 7.3 km.
+- **The ambient loop's lead grows to 10.9 M yen a year** (88.1 against 77.2, all three steps counted), after 3.8 in step B. The hourly balance costs the central network 7.6 M yen a year and the ambient loop 1.6: step B's central plan hangs 14 of its 16 sites on data center No. 1 and draws 6.2 MW there at the peak, where its ambient plan draws 4.6 MW.
+- **Search.** The searches of C stop 11 % (ambient loop) and 24 % (central network) from their bounds, and 30 % in the central network with all three steps. In the central network the best build counted hour by hour comes from the search with a DN300 pipe on the list, and fits the list without that pipe; C's own search and C's build counted with losses give 77.2 as well. With all three steps the search itself stops at 77.2 with 12 sites.
+- **With HiGHS**, the default, and 60 s per MILP (without step A's losses), the ambient loop's plans are the same. In the central network its search of C stops at 73.4, and the best build it finds counted hour by hour is the plan with whole peaks (76.4, against 77.2 with Gurobi); `results/heat_waste_hours/20261201-134343`.
+
 ## Open questions
 
 - What are the temperature and the recoverable share of waste heat for each cooling type in the Ishikari data centers?
 - What are the heat losses and the installed cost of buried pipes in Hokkaido? What do heat pumps cost?
 - Can a stronger pipe-sizing formulation (cut-set inequalities, Benders cuts) let HiGHS certify the plans?
 - How should deliverable capacity be tied to the built pipes (a per-user path bottleneck) so that plans built on different scenario sets compare cleanly? That would also make design-day sizing usable with the daily weather data.
-- In a design hour the plans draw more waste heat than data center No. 1 gives off at its low IT load (step B of version 3). Should the waste heat be balanced in the design hours as well as by the month, and how much storage would cover the gap?
+- How much storage, at the data centers, at the users or in the network, would give back the heat that the hourly balance of step C takes away, and what would it cost?
 - Which measured hourly loads (a school, a public building, a road-heating area in Ishikari or Sapporo) can replace the hours of use that step B takes from the building energy standard?
 - Can topology, temperature mode and heat-pump placement be co-optimized at street scale? We did not find this in the literature.
 - How should the cost of a shared trunk be split fairly? The Shapley value on the fixed tree can be compared with the least core when each coalition's network is re-optimized, with the prize-collecting Steiner tree as the separation problem.
