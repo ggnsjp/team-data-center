@@ -260,27 +260,39 @@ L_{ekt} = U_k\,(\bar\theta - \theta_t)\,\ell_e\,h_t\,/\,10^6 \quad \text{MWh}
 - $\theta_t$: the ground temperature at 1.2 m in the middle of month $t$, from the yearly wave measured at the Sapporo observatory (Yakuwa, 1940).
 - The coefficients and the ground temperature are those of `dcopt.heat.loss` (`experiments/heat_loss_check` used them to check the flat shares).
 
-**Who makes up the loss.** The data centers whose users run on the link, among those that run in the scenario. $R_\omega$ is the set of data centers with waste heat in scenario $\omega$; a network with no heat is not kept warm.
-- $u_{ed} \in [0,1]$: link $e$ is part of data center $d$'s network: $\sum_k (g_{u,e,k}^{\rightarrow} + g_{u,e,k}^{\leftarrow}) - u_{ed} + z_{ud} \le 1$ for every user $u$, link $e$ and data center $d$.
+**Who makes up the loss.** The running data centers whose networks hold the link. $R_\omega$ is the set of data centers with waste heat in scenario $\omega$; a network with no heat is not kept warm.
+- $u_{ed} \in \lbrace 0,1 \rbrace$: link $e$ is part of data center $d$'s network.
+  - The network holds every link that one of $d$'s users uses: $\sum_k (g_{u,e,k}^{\rightarrow} + g_{u,e,k}^{\leftarrow}) - u_{ed} + z_{ud} \le 1$ for every user $u$, link $e$ and data center $d$.
+  - It is made of built links: $u_{ed} \le \sum_k y_{ek}$.
+  - It hangs together from its data center. $r_{di} \in [0,1]$ says that node $i$ is reached by $d$'s network, with $r_{dd} = 1$. Both ends of a link of the network are reached: $u_{ed} \le r_{di}$ and $u_{ed} \le r_{dj}$ for $e = (i,j)$. A flow $\varphi_d \ge 0$ leaves $d$, runs only on links of the network, and feeds one unit to every reached node: $\sum_{a\,\text{into}\,i} \varphi_{da} - \sum_{a\,\text{out of}\,i} \varphi_{da} = r_{di}$ for every node $i \ne d$, and $\varphi_{d,(i,j)} + \varphi_{d,(j,i)} \le (n-1)\,u_{ed}$, where $n$ is the number of nodes. A flow that only turns in a circle feeds no node, so a link that no built pipe joins to $d$ cannot be in its network.
+  - A data center that serves no user has no network: $\sum_e u_{ed} \le |E| \sum_u z_{ud}$.
 - $l_{edt\omega} \ge 0$: MWh of the loss of $e$ in month $t$ of scenario $\omega$ made up by $d \in R_\omega$ (fixed at 0 for the others).
-- Kept warm: $\sum_k L_{ekt}\,y_{ek} + M_{et}\,u_{ed} - \sum_{d' \in R_\omega} l_{ed't\omega} \le M_{et}$ for every $d \in R_\omega$, where $M_{et} = \max_k L_{ekt}$. If a running data center's users use $e$, the running data centers together make up its loss once, split as the model chooses. A trunk that two data centers share is counted once.
+- Kept warm: $\sum_k L_{ekt}\,y_{ek} + M_{et}\,u_{ed} - \sum_{d' \in R_\omega} l_{ed't\omega} \le M_{et}$ for every $d \in R_\omega$, where $M_{et} = \max_k L_{ekt}$. If $e$ is in the network of a running data center, the running data centers together make up its loss once, split as the model chooses. A trunk that two data centers share is counted once.
 - Only on its own network: $l_{edt\omega} \le M_{et}\,u_{ed}$.
+- Data centers that built pipes join can share losses: one may take the other's links into its network and make their losses up. Data centers that no pipe joins cannot.
 - Waste heat: $\sum_u r_u\,s_{udt\omega} + \omega_L \sum_e l_{edt\omega} \le W_{dt\omega}$.
   - $\omega_L = 1$ for the ambient loop, whose heat is waste heat.
   - $\omega_L = 1 - 1/\mathrm{COP}$ for the central network, whose heat pump makes up the loss.
 - Objective: for the central network, each MWh made up costs the central heat pump's electricity, $1/\mathrm{COP}$ MWh at the electricity price (plus the carbon price times the grid factor when one is set).
 - $r_u$ and the electricity per MWh delivered no longer carry the flat share. The flat share stays only as the sizing margin of $q_u$; step B, which sizes the pipes from hourly loads, keeps this margin.
 - Not modelled: in the ambient loop a loss also lowers the water temperature that reaches the users' heat pumps, and so their COP; step A counts only the energy.
+- Not modelled either: the capacity that making up the losses takes at the central heat pump, which is sized for its users' peaks.
+
+**Corrected on 2026-12-01.** As first merged, step A bounded $u_{ed}$ only from below. Any running data center could then make up the loss of any link that was kept warm, also in a network that no pipe joins to it, and a data center with no user could do so too. The rows above that keep a network to built links joined to its data center, and the row for a data center with no user, close this. No published value moved. The plans published before the correction were counted again under the corrected rows, and each is worth the same: step A's four plans with each of the three kinds of pipe, and every plan of step B's results file. The tables below come from the searches made again under the corrected rows.
 
 **Checks** (`tests/test_heat_pipe_loss.py`).
 - With every $L$ set to zero, the model gives the same plan and value as version 2 with no loss.
 - One link by hand: the loss and its cost match the formula above.
 - A data center with no IT load in a scenario makes up no loss there, and the model stays feasible.
 - A trunk that two data centers' users share is counted once.
+- Two networks that no pipe joins: each data center makes up the loss of its own pipe. This holds when the other data center has heat to spare, and when a user of the other one is small enough to fit on the pipe.
+- A data center that serves no user makes up no loss, whether or not a built link joins it to the network.
+- With a built link between them, one data center makes up the loss of the other's pipe, and the other delivers that much more heat.
+- A plan gives a start for the full model that meets every row, with its networks and its split of the losses.
 
-**Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links, 4 scenarios) the rows grow from 20,446 to 101,918 and the nonzeros from 137,524 to 605,684; the LP relaxation takes 9.1 s instead of 1.7 s (HiGHS 1.16, on a laptop).
+**Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links, 4 scenarios) the rows grow from 20,446 to 104,570 and the nonzeros from 137,524 to 617,652, and 608 more variables are binary (the $u_{ed}$). The LP relaxation takes 11 to 17 s instead of 1 to 2 s (HiGHS 1.16, on a laptop). The rows that keep each network joined to its data center are 2,652 of these rows.
 
-**Results** (`experiments/heat_loss_model`, the published scenarios and search, `network.seeded_plan`; Gurobi 14.0 with 120 s per MILP on a 32-thread machine, 264 s in all; run 2026-11-30, commit e3da62b). Every build is counted both ways, flat share and per pipe, so that a difference between two searches is not read as a difference between the models. Money in M yen a year; the pipe data is two single pipes in insulation series 2 unless noted.
+**Results** (`experiments/heat_loss_model`, the published scenarios and search, `network.seeded_plan`; Gurobi 14.0 with 120 s per MILP on a 16-thread machine, 413 s in all; run 2026-12-01, commit 13cc3cd; `results/heat_loss_model/20261201-122555`). Every build is counted both ways, flat share and per pipe, so that a difference between two searches is not read as a difference between the models. Money in M yen a year; the pipe data is two single pipes in insulation series 2 unless noted.
 
 | Mode | Build | Loss counted | Sites | Pipe (km) | Net benefit | Loss (MWh/yr) | Share of the heat delivered | Cost of the loss |
 |---|---|---|---|---|---|---|---|---|
@@ -289,17 +301,17 @@ L_{ekt} = U_k\,(\bar\theta - \theta_t)\,\ell_e\,h_t\,/\,10^6 \quad \text{MWh}
 | Ambient loop | made again (v3) | per pipe | 13 | 7.8 | 93.8 | 557 | 3.7 % | 0 |
 | Central 60 °C | v2 plan | flat 8 % | 15 | 8.0 | 81.5 | 1,480 | 8.0 % | 7.8 (inside the flat share) |
 | Central 60 °C | v2 plan | per pipe | 15 | 8.0 | 83.0 | 1,197 | 6.5 % | 6.3 |
-| Central 60 °C | made again (v3) | per pipe | 14 | 7.6 | 83.1 | 1,150 | 6.3 % | 6.0 |
+| Central 60 °C | made again (v3) | per pipe | 16 | 7.2 | 83.2 | 1,152 | 6.1 % | 6.1 |
 
 With the other published pipe data (per pipe; the v2 and v3 builds):
 - Ambient loop: insulation series 1 loses 686 MWh (4.5 %), twin pipes 405 MWh (2.7 %); the net benefit stays 93.8.
-- Central network: series 1 loses 7.8 % (v2 build) and 7.6 % (v3 build), worth 81.7 and 81.8; twin pipes lose 3.8 % and 3.7 %, worth 85.6 for both.
+- Central network: series 1 loses 7.8 % (v2 build) and 7.5 % (v3 build), worth 81.7 and 81.9; twin pipes lose 3.8 % and 3.5 %, worth 85.6 and 85.7.
 
 What the table says:
 - **The two calculations agree.** The loss the model charges for the published plan's pipes, 557, 686 and 405 MWh a year with the three kinds of pipe, is the loss the separate check computed for the same pipes (`experiments/heat_loss_check`).
-- **The published ambient plan stands.** Its pipes lose 3.7 % of the heat delivered (2.7–4.5 % by pipe), more than the flat 2 %. The loop only draws more of a waste heat that is in surplus: the deliveries (15,150 MWh a year) do not change, and the search made again returns the same plan with the same 93.8.
-- **The central network loses less than the flat 8 %:** 6.5 % (3.8–7.8 %), so the same plan is worth 83.0 instead of 81.5. Made again, it leaves out one school (school21, 250 MWh a year, an estimate) at the end of a 0.42 km DN50 branch. That branch alone loses 46 MWh a year at 60/30 °C, about a fifth of the heat it carries, and with that loss charged the connection no longer pays: 83.1 with 14 sites. The ambient loop still leads (93.8 against 83.1).
-- **Search.** The model has five times as many rows. With 60 s per MILP HiGHS returns worse plans (85.9 for the ambient loop, 75.1 for the central network; `results/heat_loss_model/20261130-180715`), while Gurobi finds the plans in the table. Because every build is counted both ways, this is a difference of search, not of model: runs of step A should use Gurobi, or longer limits until the kernel search is tuned for the larger model.
+- **The published ambient plan stands.** Its pipes lose 3.7 % of the heat delivered (2.7–4.5 % by pipe), more than the flat 2 %. The loop only draws more of a waste heat that is in surplus: the deliveries (15,150 MWh a year) do not change, and the search made again returns the same pipes with the same 93.8. (Two public buildings of the same demand stand at one address, and the two searches serve one each.)
+- **The central network loses less than the flat 8 %:** 6.5 % (3.8–7.8 %), so the same plan is worth 83.0 instead of 81.5. Made again, the plan is worth 83.2. It serves the same 15 sites and one more public building, all from data center No. 1, over 7.2 km of pipe instead of 8.0, and its pipes lose 6.1 % of the heat delivered. Counted with the flat share this plan is worth 81.3, less than the v2 plan's 81.5: a loss charged by the metre favours the shorter network. The ambient loop still leads (93.8 against 83.2).
+- **Search.** The model has five times as many rows and 608 more binary variables. With 60 s per MILP HiGHS returns much worse plans (60.4 for the ambient loop, 62.8 for the central network; `results/heat_loss_model/20261201-124046`), while Gurobi finds the plans in the table. Because every build is counted both ways, this is a difference of search, not of model, and HiGHS's run still names the v2 build as the best one counted per pipe (93.8 and 83.0). Runs of step A should use Gurobi, or longer limits, until the kernel search is tuned for the larger model. Before the correction HiGHS stopped at 85.9 and 75.1.
 - The kernel search's distance to its LP bound is 17–24 % in these runs, as for version 2; the plans are the best found, not proven optima.
 
 ### Step B: pipes and the central heat pump sized on design hours (`sizing="hourly"`)
@@ -385,7 +397,7 @@ Because the design temperature caps the cold hours, every class that runs in a c
 
 **Size.** On the Ishikari instance (50 users, 4 data centers, 152 candidate links, 4 scenarios) the rows grow from 20,446 to 21,966 (22,010 in the central mode, with the rows of the heat pump) and the nonzeros from 137,524 to 142,236 (142,544): two design hours add little. The LP relaxation takes 1 to 3 s, as for version 2 (HiGHS 1.16).
 
-**Results** (`experiments/heat_design_hours`, the published scenarios and search, `network.seeded_plan`; Gurobi 14.0 with 120 s per MILP on a 16-thread machine, 476 s in all; run 2026-12-01 on the working tree of this step, on commit 8ffa5d7; `results/heat_design_hours/20261201-084800`)
+**Results** (`experiments/heat_design_hours`, the published scenarios and search, `network.seeded_plan`; Gurobi 14.0 with 120 s per MILP on a 16-thread machine, 465 s in all; run 2026-12-01, commit 13cc3cd; `results/heat_design_hours/20261201-123251`)
 
 Every build of step B is also counted under the other rules of step B, with its pipes and connections kept, so that a difference between two searches is not read as a difference between two rules. The table gives the best build found for each rule. Money in M yen a year, investments in M yen.
 
@@ -407,11 +419,11 @@ What the table says:
 - **In the ambient loop, users with sharp peaks leave and steadier ones join.** A school, a pool and four public buildings leave: each would need a heat pump 1.7 to 3.0 times larger for the same heat. A hospital, a new greenhouse site and one public building join. The users' heat pumps cost 759 M yen for 9 sites, against 420 M yen for 13.
 - **Counting the hours together adds nothing in the ambient loop.** Every user has its own heat pump, and no pipe of the plan carries both greenhouses and schools. One build is the best under all three rules.
 - **Central network: 81.5 becomes 84.8, and 85.9 with step A's losses.** With the hourly peaks added up the plan is worth 81.9. With the hours counted together three schools join, and the heat pump stays at 7.9 MW: what the greenhouses and the other users need in the evening also covers the morning, when the greenhouses are off and the schools are on. The users' peaks add up to 9.0 MW, and the pipes carry 89 % of the sum of their users' peaks (weighted by length).
-- **The ambient loop's lead shrinks from 12.3 to 3.8 M yen a year** (89.7 against 85.9, both steps counted). The searches stop 12 to 23 % from their bounds, so step B leaves open which mode is better.
+- **The ambient loop's lead shrinks from 12.3 to 3.8 M yen a year** (89.7 against 85.9, both steps counted). The searches stop 12 to 24 % from their bounds, so step B leaves open which mode is better.
 - **The published plans' pipes are too small for the hourly loads.** Of the published ambient plan's 14 links, 9 (5.7 of 7.8 km) cannot carry their design-hour load: eight need one size more, and the 2.1 km to the road heating need more than the list has. Of the central plan's 15 links, 5 (2.2 km) are too small.
-- **Search.** In the ambient loop the best build was found by the search with the DN300 pipe on the list. It has no such pipe, and it is worth 89.7 under every rule of step B, where each rule's own search stopped at 89.0. In the central network the best build counted with step A's losses is B's (85.9; the search under A + B stopped at 85.8). The plans are the best found, not proven optima.
-- **With HiGHS**, the default, and 60 s per MILP, the searches without step A's losses return the same plans (89.0 for the ambient loop, 84.8 for the central network; the DN300 plan was not run). With the losses its search of the central network stops at 60.3, on the larger model, as in step A; counted with the losses, B's build again gives 85.9.
-- Every plan of the table was counted again from its saved pipes and connections, and gives the value in the results file (`experiments/heat_design_hours/check.py`). The plans counted with losses per pipe keep their value when each data center may make up losses only on links that its own users use.
+- **Search.** In the ambient loop the best build was found by the search with the DN300 pipe on the list. It has no such pipe, and it is worth 89.7 under every rule of step B, where each rule's own search stopped at 89.0. In the central network the best build counted with step A's losses is B's (85.9; the search under A + B stopped at 84.8). The plans are the best found, not proven optima.
+- **With HiGHS**, the default, and 60 s per MILP, the searches without step A's losses return the same plans (89.0 for the ambient loop, 84.8 for the central network; the DN300 plan was not run). With the losses its search of the central network stops at 62.2, on the larger model, as in step A; counted with the losses, B's build again gives 85.9.
+- Every plan of the table was counted again from its saved pipes and connections, and gives the value in the results file (`experiments/heat_design_hours/check.py`).
 
 ## Open questions
 
