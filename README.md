@@ -274,6 +274,10 @@ The app's *Renewable matching* page lets you set the load, the contract, a batte
 
 > **Model estimates, first version.** The performance of the users' own heat pumps rests on two field measurements, each of one building; costs and several sites are assumptions.
 
+![Theme 1's network of 13 sites; then each of the 50 sites may take its own heat pump: on theme 1's assumptions 45 do and the network keeps 4 sites, with Hokkaido field data and the full tariff none does and the network serves 7](docs/img/heat-alternatives-map.gif)
+
+*The same 50 sites in three plans. First theme 1's plan, valued against kerosene. Then every site may also choose its own heat pump: once with theme 1's electricity price and heat-pump rule, once with field data from Hokkaido and the full tariff. The line at the bottom left shows what the network adds over the best each site could do alone.*
+
 Theme 1 values the network against kerosene. Theme 5 asks what each user could do instead, and lets the optimization choose, user by user, in theme 1's own model: the network, the user's own air-source or ground-source heat pump, or kerosene. The users, the demand and the economic rules are theme 1's.
 
 - **Theme 1 is reproduced** by theme 5's solver with the users' own heat pumps switched off: 93.8 M yen a year, 13 users, 7.8 km.
@@ -463,6 +467,7 @@ downloads map data reads it.
 2. Theme 1: `uv run python scripts/render_readme_animation.py --plan current`
 3. Theme 2: `uv run python scripts/render_theme_animations.py --theme grid` (the count over all buses appears once `experiments/grid_hosting/run.py` has run)
 4. Theme 3: `uv run python scripts/export_siting.py` (with `--networks-only` when the export is already there), then `uv run python scripts/render_theme_animations.py --theme siting`
+5. Theme 5: `uv run python experiments/heat_alternatives/run.py`, then `uv run python scripts/export_heat_alternatives.py` and `uv run python scripts/render_heat_alternatives.py`
 
 Add `--lang ja` for the Japanese versions; they need a Japanese font such as Noto Sans CJK JP. For print, `render_theme_animations.py --stills` also writes every frame the animation holds on as a PNG (`--scale 3` draws at three times the size), and `--bare` draws those frames as maps without the text panel.
 

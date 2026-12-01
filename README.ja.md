@@ -274,6 +274,10 @@ PGLib-OPF [45] の6つの系統の全母線、合計558母線で計算しまし�
 
 > **モデルによる推計値で、最初の版です。** 需要家自前のヒートポンプの性能は、それぞれ1棟ずつの2つの実測にもとづきます。費用と候補地の一部は仮定です。
 
+![テーマ1の導管網（13か所）。続いて、50か所それぞれが自前のヒートポンプも選べる場合：テーマ1の前提では45か所が自前を選び、導管網は4か所に縮む。北海道の実測値と基本料金を含む料金では自前を選ぶ所はなく、導管網は7か所に届く](docs/img/heat-alternatives-map-ja.gif)
+
+*同じ50か所の、3つの計画です。最初はテーマ1の計画で、灯油と比べた価値を示します。次に、どの需要家も自前のヒートポンプを選べるようにします。1つはテーマ1の電気料金とヒートポンプの前提、もう1つは北海道の実測値と基本料金を含む料金です。左下の線は、各需要家が単独でできる最善に対して、導管網が上乗せする価値を示します。*
+
 テーマ1は、導管網を灯油と比べています。テーマ5は「需要家はほかに何ができるか」を問い、テーマ1のモデルの中で、需要家ごとに選ばせます。選択肢は、導管網、自前の空気熱か地中熱のヒートポンプ、灯油のまま、です。需要家、需要、経済の前提はテーマ1と同じです。
 
 - **テーマ1を再現できました。** 自前のヒートポンプを選べなくすると、テーマ5の計算はテーマ1の計画と同じになります（年93.8百万円、需要家13、7.8 km）。
@@ -442,6 +446,7 @@ uv run pytest                                          # テスト（地図デ�
 2. テーマ1：`uv run python scripts/render_readme_animation.py --plan current --lang ja`
 3. テーマ2：`uv run python scripts/render_theme_animations.py --theme grid --lang ja`（全母線の集計は、`experiments/grid_hosting/run.py` を実行してあれば表示されます）
 4. テーマ3：`uv run python scripts/export_siting.py`（出力がすでにあれば `--networks-only`）のあと、`uv run python scripts/render_theme_animations.py --theme siting --lang ja`
+5. テーマ5：`uv run python experiments/heat_alternatives/run.py` のあと、`uv run python scripts/export_heat_alternatives.py` と `uv run python scripts/render_heat_alternatives.py --lang ja`
 
 日本語版にはNoto Sans CJK JPなどの日本語フォントが必要です。英語版は `--lang ja` を外します。印刷用には、`render_theme_animations.py --stills` で、アニメーションが止まる各コマもPNGで書き出せます（`--scale 3` で3倍の大きさ）。`--bare` を付けると、それらのコマを説明の枠のない地図だけで描きます。
 
