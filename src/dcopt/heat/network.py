@@ -43,6 +43,17 @@ and adds:
                  sum_{u in c} q_u (g_u(a->b) + g_u(b->a)) - F_ec <= 0     (class c's peak load on e)
                  sum_c psi_rc F_ec - sum_k cap_k y_ek <= 0                (capacity in design hour r)
                  sum_{u in c} c_u z_ud - Z_dc <= 0,  sum_c psi_rc Z_dc - H_d <= 0  (central heat pump H_d)
+  Waste heat   waste_balance "monthly" (default) balances each data center's waste heat by the month.
+  by the hour  "hourly" (model v3, step C; with sizing "hourly") also holds it hour by hour. In scenario w
+               user u gets a share a_udw <= c_u z_ud of its sized peak c_u from data center d (MW at the
+               user); its own boiler covers the rest. In an hour in which the classes of a set p all draw
+               (the largest such sets, design.DesignHours.on), every user of these classes may draw its
+               whole share, so the shares fit in the heat S_dw the data center gives off (rho_u: MW of
+               waste heat per MW at the user). A user capped at a gets from the network what its hourly
+               load capped at a adds up to, a concave curve that the model follows from below by
+               straight lines (share_lines):
+                 sum_{u in p} rho_u a_udw <= S_dw                         (waste heat in an hour of full draw)
+                 sum_d s_udtw <= slope_utwk sum_d a_udw + icpt_utwk x_u   (heat with a share of the peak)
   Solving      HiGHS by default (DCOPT_SOLVER=gurobi to use Gurobi when installed). On the full Ishikari
                instance `solve_kernel` (LP-guided kernel search, optional warm-started full MILP) is used,
                because the pipe-size choice makes the full MILP slow to close.
@@ -182,6 +193,11 @@ TIE_BASIS = ("optional tie-break, off by default (0), and not a real cost: with 
              "benefits leave it out. The published plan was made with it off")
 PIPE_SIZES = tuple(PipeSize(dn, d / 1000, v, pipe_cost_yen_m(dn)) for dn, d, v in [
     (50, 52.9, 1.0), (80, 80.7, 1.2), (100, 105.3, 1.5), (150, 155.2, 1.8), (200, 204.7, 2.0), (250, 254.2, 2.2)])
+WASTE_HOURLY_BASIS = ("waste_balance='hourly': a data center gives off its IT load x the recoverable share in every "
+                      "hour, with no storage; in each scenario every user gets a share of its peak from the network and "
+                      "its own boiler covers the rest (with firm_peak, the whole peak); the shares of the users that "
+                      "draw in the same hour fit in the heat given off; the heat a user gets with a share is read from "
+                      "its class's hourly load on the JMA record (dcopt.heat.design.capped_energy)")
 LOSS_BASIS = ("loss_model='pipe': loss per metre of route = U x (mean water temperature - ground temperature), "
               "U of both pipes from the Planungshandbuch Thermische Netze (EnergieSchweiz, 2025, tables 10.1-10.2) "
               "and the ground temperature at pipe depth from the wave measured at the Sapporo observatory "
@@ -254,6 +270,16 @@ class Params:
     design_max_hours: int = 64       # sizing='hourly': design-hour rows before neighbouring hours are merged
     profile_class: dict | None = None   # sizing='hourly': kind of user -> profile class of dcopt.heat.design
                                      # (None: its CLASS_OF_KIND); "flat" keeps a kind on v2's peak
+    waste_balance: str = "monthly"   # "monthly" (the published convention): each data center's waste heat is
+                                     # balanced month by month. "hourly" (v3, step C; needs sizing='hourly'):
+                                     # also hour by hour. In each scenario every user gets a share of its
+                                     # peak from the network and its own boiler covers the rest; in an hour
+                                     # in which they all draw, the shares of a data center's users fit in
+                                     # the heat it gives off; a user gets from the network what its hourly
+                                     # load capped at its share adds up to (design.capped_energy).
+                                     # 排熱の収支：「monthly」は月ごと（公表値）、「hourly」は時刻ごとにも守る
+    firm_peak: bool = False          # waste_balance='hourly': True gives every connected user its whole peak
+                                     # in every scenario in which its data center runs (no boiler at the peak)
     sizes: tuple = PIPE_SIZES
     supply_c: dict = field(default_factory=lambda: dict(SUPPLY_C))
     peak_factor: dict = field(default_factory=lambda: dict(PEAK_FACTOR))
@@ -551,6 +577,13 @@ class UserData:
     psi: np.ndarray | None = None     # rows x classes, sizing='hourly': each class's load in each design
                                       # hour as a share of its peak (all ones without coincidence)
     design: object | None = None      # sizing='hourly': the dcopt.heat.design.DesignHours behind psi
+    rho: np.ndarray | None = None     # U, waste_balance='hourly': MW of waste heat drawn per MW of heat at the
+                                      # user in an hour of full draw (with the flat share as the pipes' margin)
+    on: np.ndarray | None = None      # sets x classes (0/1), waste_balance='hourly': the largest sets of classes
+                                      # that draw heat in the same hour (one set of all without coincidence)
+    capped: np.ndarray | None = None  # classes x T x len(design.SHARE_GRID), waste_balance='hourly': the part of
+                                      # a month's heat a user still gets at each share of its peak (nan where
+                                      # the class has no hourly load: the monthly model's own curve is used)
 
 
 def user_data(inst: Instance, P: Params, scens: list[Scenario],
@@ -565,6 +598,10 @@ def user_data(inst: Instance, P: Params, scens: list[Scenario],
     scenarios. Without it the peak would be re-derived from the evaluation scenarios — letting a
     plan evaluated on colder years quietly grow pipes it never built."""
     U, Wn = inst.U, len(scens)
+    if P.waste_balance not in ("monthly", "hourly"):
+        raise ValueError(f"waste_balance must be monthly or hourly, got {P.waste_balance!r}")
+    if P.waste_balance == "hourly" and P.sizing != "hourly":
+        raise ValueError("waste_balance='hourly' needs sizing='hourly'")
     dem = np.empty((U, T, Wn))
     normals = inst.demand()                                   # U x T, from the climate normals
     for w, sc in enumerate(scens):
@@ -573,7 +610,7 @@ def user_data(inst: Instance, P: Params, scens: list[Scenario],
     fs = np.array([P.peak_factor[site.kind] for site in inst.users], dtype=float)
     means = dem / np.array(HOURS)[None, :, None]              # U x T x W
     peak_w = means.max(axis=1) * fs[:, None]                  # U x W: each year's design peak
-    cls = psi = dh = None
+    cls = psi = dh = on = capped = None
     if P.sizing == "hourly":
         # model v3, step B: the design load of a user with an hourly profile is its annual demand
         # times its class's peak per MWh/yr on the record's design hours (dcopt.heat.design); the
@@ -592,6 +629,15 @@ def user_data(inst: Instance, P: Params, scens: list[Scenario],
             psi = np.ones((1, len(cols)))                     # every user at its own peak together
         top = means.max(axis=(1, 2)) if U else np.zeros(0)
         fs = np.divide(peak_w.max(axis=1), top, out=fs, where=top > 0)
+        if P.waste_balance == "hourly":
+            # model v3, step C: the sets of classes that draw together, and each class's month by month
+            # curve of the heat a capped load still gets
+            on = dh.on if P.coincidence else np.ones((1, len(dh.classes)))
+            on = np.c_[on, np.ones((on.shape[0], 1))] if dsg.FLAT in kc else on
+            curves = dsg.capped_energy(tuple(dh.classes), P.alpha, P.design_pct)
+            capped = np.full((len(cols), T, len(dsg.SHARE_GRID)), np.nan)
+            for j, c in enumerate(dh.classes):
+                capped[j, np.array(dsg.MONTHS) - 1] = curves[c]
     if P.sizing == "robust":
         # cover the worst DAY of every weather-bearing scenario (daily_peak_mw), not just its worst
         # month; kinds without a daily peak (snow-melting, flat) keep their monthly peak.
@@ -628,14 +674,58 @@ def user_data(inst: Instance, P: Params, scens: list[Scenario],
             hp[u] = P.hp_yen_per_mw_user * c[u]
     v = np.array([[P.fuel_yen_per_mwh(s.kerosene_yen_l) - P.power_yen_kwh * 1000 * elec[u] + P.carbon_yen_t * co2[u]
                    for s in scens] for u in range(U)]).reshape(U, len(scens))
+    rho = None
+    if P.waste_balance == "hourly":
+        # MW of waste heat per MW of heat at the user when it draws its whole share: what the user puts on
+        # the pipes (as q, with the flat share as the margin for their loss), less the central heat pump's
+        # electricity in the central network
+        rho = np.array([P.per_kind(site.kind)["share"] * (1 + P.loss) for site in inst.users]) * P.loss_draw()[0]
     return UserData(dem, peak, peak_w, cap, r, elec, q, v, co2, hp,
-                    [P.per_kind(u.kind)["cop"] for u in inst.users], fs, cls, psi, dh)
+                    [P.per_kind(u.kind)["cop"] for u in inst.users], fs, cls, psi, dh, rho, on, capped)
 
 
 def waste_heat(inst: Instance, P: Params, scens: list[Scenario]) -> np.ndarray:
     """D x T x W, MWh of recoverable waste heat."""
     return np.array([[[s.it_load(src) * HOURS[t] * P.recovery for s in scens] for t in range(T)]
                      for src in inst.sources]).reshape(inst.D, T, len(scens))
+
+
+def share_lines(ud: UserData, P: Params) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """waste_balance='hourly': the heat (MWh) user u gets from the network in month t of scenario w when
+    its draw is capped at a MW, as straight lines: heat <= slope x a + icpt for every line kept (three
+    U x T x W x K arrays: slope, icpt and which lines to keep). The lines join the points of the user's
+    curve at the shares of design.SHARE_GRID of its sized peak, so they lie on or under the curve and
+    the model never counts more heat than the curve gives. The curve: for a class with hourly loads, in
+    a month of the record, the month's demand times design.capped_energy, and never more than the share
+    drawn in every hour of the month (the monthly model's demand and the hourly loads agree over the
+    winter, not month by month); otherwise the monthly model's own curve (duration_energy). A line
+    that repeats the one before it is dropped, and so is the level line at the top, which the row
+    s <= cap z already holds."""
+    from dcopt.heat import design as dsg
+    grid = np.array(dsg.SHARE_GRID)
+    U, Tn, Wn = ud.demand.shape
+    c = P.alpha * ud.peak
+    means = ud.demand / np.array(HOURS)[None, :, None]
+    heat = np.zeros((U, Tn, Wn, grid.size))
+    for u in range(U):
+        curve = ud.capped[ud.cls[u]]                                      # T x grid, nan without hourly loads
+        for t in range(Tn):
+            hourly_curve = bool(np.isfinite(curve[t]).all())
+            for w in range(Wn):
+                heat[u, t, w] = ud.demand[u, t, w] * curve[t] if hourly_curve else \
+                    [duration_energy(means[u, t, w], HOURS[t], ud.f[u], g * c[u]) for g in grid]
+    a = grid[None, :] * c[:, None]                                        # U x grid, MW
+    heat = np.minimum(heat, a[:, None, None, :] * np.array(HOURS)[None, :, None, None])   # the share, all month
+    heat = np.minimum(heat, ud.cap[..., None])                            # never more than the connection carries
+    da = np.diff(a, axis=1)[:, None, None, :]                             # U x 1 x 1 x K
+    slope = np.divide(np.diff(heat, axis=3), da, out=np.zeros((U, Tn, Wn, grid.size - 1)), where=da > 0)
+    icpt = heat[..., :-1] - slope * a[:, None, None, :-1]
+    keep = np.broadcast_to(da > 0, slope.shape).copy()
+    same = np.zeros_like(keep)
+    same[..., 1:] = np.isclose(slope[..., 1:], slope[..., :-1], rtol=1e-9, atol=1e-12) & \
+        np.isclose(icpt[..., 1:], icpt[..., :-1], rtol=1e-9, atol=1e-9)
+    top = (slope <= 1e-12) & (icpt >= ud.cap[..., None] - 1e-9)
+    return slope, icpt, keep & ~same & ~top
 
 
 # -------------------------------------------------------------------------------------------- plan
@@ -670,6 +760,9 @@ class Plan:
                                         # of e that d makes up
     hp_central_mw: np.ndarray | None = None   # D, sizing='hourly' in the central mode: each data center's
                                               # central heat pump, sized on its users' coincident load
+    allot: np.ndarray | None = None     # U x W, waste_balance='hourly': MW of heat at the user that the network
+                                        # supplies at the user's peak in each scenario (its share of the sized
+                                        # peak; the user's own boiler covers the rest)
 
     @property
     def p(self) -> np.ndarray:
@@ -879,6 +972,7 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     if hourly and (ext or decided):
         raise ValueError("sizing='hourly' needs the aggregated formulation and user_connection='sized'")
     shared_hp = hourly and P.mode == "central"   # one central heat pump per data center, on the coincident load
+    shares = P.waste_balance == "hourly"  # model v3, step C: the waste heat hour by hour (user_data has checked it)
     Cn, Rn = ud.psi.shape[1] if hourly else 0, ud.psi.shape[0] if hourly else 0   # classes, design hours
     G = K if ext else 1                  # commodity shares per arc and size (extended) or per arc
     oy, ox = 0, nE * K
@@ -893,7 +987,9 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
     oH = oZ + (D * Cn if shared_hp else 0)   # central: Z_dc, class c's peak heat served by data center d (MW)
     oph = oH + (D if shared_hp else 0)    # central: H_d, data center d's central heat pump (MW)
     orr = oph + (D * A if pipe else 0)    # loss_model='pipe': phi_da, the flow on arc a that reaches d's network
-    nv = orr + (D * n if pipe else 0)     # loss_model='pipe': r_di, node i is reached by d's network
+    oa = orr + (D * n if pipe else 0)     # loss_model='pipe': r_di, node i is reached by d's network
+    nv = oa + (U * D * Wn if shares else 0)   # waste_balance='hourly': a_udw, MW of heat at user u that data
+                                              # center d supplies at the user's peak in scenario w
     if pipe:
         Lekt = pipe_loss_mwh(P, length)                       # nE x K x T
         Mlt = Lekt.max(axis=1) if K else np.zeros((nE, T))    # nE x T: the loss of the largest size
@@ -1145,14 +1241,50 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
               np.concatenate([ud.r[su], np.full(r4.size, waste_per_loss)]),
               D * T * Wn, -np.inf, Wc.ravel())
 
+    if shares:
+        # model v3, step C: the waste heat hour by hour. a_udw is the heat (MW at the user) that data
+        # center d supplies to user u at the user's peak in scenario w, at most its sized peak c_u.
+        c_u = P.alpha * ud.peak
+        runs = Wc.sum(axis=1) > 0                                        # D x W
+        heat_mw = Wc[:, 0, :] / HOURS[0]                                  # D x W, MW of waste heat given off
+        au, ad, aw = (x.ravel() for x in np.meshgrid(np.arange(U), np.arange(D), np.arange(Wn), indexing="ij"))
+        acol = oa + (au * D + ad) * Wn + aw                               # a index: oa + (u D + d) Wn + w
+        ra = np.arange(acol.size)
+        # (share of the peak) a_udw - c_u z_ud <= 0; with firm_peak it is the whole peak where d runs
+        firm = runs[ad, aw] if P.firm_peak else np.zeros(ra.size, bool)
+        block(np.concatenate([ra, ra]), np.concatenate([acol, oz + au * D + ad]),
+              np.concatenate([np.ones(ra.size), -c_u[au]]), ra.size, np.where(firm, 0.0, -np.inf), 0.0)
+        # (waste heat in an hour of full draw) sum_u on_p,c(u) rho_u a_udw <= S_dw for every largest set p
+        # of classes that draw together, row (d x Pn + p) x Wn + w
+        Pn = ud.on.shape[0]
+        pu, pd, pp, pw = (x.ravel() for x in np.meshgrid(np.arange(U), np.arange(D), np.arange(Pn), np.arange(Wn),
+                                                         indexing="ij"))
+        coef = ud.on[pp, ud.cls[pu]] * ud.rho[pu] if U else np.zeros(0)
+        nz = coef != 0
+        block(((pd * Pn + pp) * Wn + pw)[nz], (oa + (pu * D + pd) * Wn + pw)[nz], coef[nz], D * Pn * Wn, -np.inf,
+              np.broadcast_to(heat_mw[:, None, :], (D, Pn, Wn)).ravel())
+        # (heat with a share of the peak) sum_d s_udtw - slope_k sum_d a_udw - icpt_k x_u <= 0 for every
+        # line k of the user's curve in month t of scenario w (share_lines)
+        slope, icpt, keep = share_lines(ud, P)
+        ku, kt, kw, kk = np.nonzero(keep)
+        rk = np.arange(ku.size)
+        dd_ = np.arange(D)[None, :]
+        block(np.concatenate([np.repeat(rk, D), np.repeat(rk, D), rk]),
+              np.concatenate([(osv + ((ku[:, None] * D + dd_) * T + kt[:, None]) * Wn + kw[:, None]).ravel(),
+                              (oa + (ku[:, None] * D + dd_) * Wn + kw[:, None]).ravel(), ox + ku]),
+              np.concatenate([np.ones(rk.size * D), -np.repeat(slope[ku, kt, kw, kk], D), -icpt[ku, kt, kw, kk]]),
+              rk.size, -np.inf, 0.0)
+
     Amat = sp.csr_matrix((np.concatenate(V), (np.concatenate(R), np.concatenate(C))), shape=(r0, nv))
     lb, ub = np.zeros(nv), np.full(nv, np.inf)
     ub[:osv] = 1.0
     if pipe:
         ub[ou:ol] = 1.0                                  # u_ed
-        ub[orr:nv] = 1.0                                 # r_di, and 1 at the data center itself
+        ub[orr:oa] = 1.0                                 # r_di, and 1 at the data center itself
         lb[orr + np.arange(D) * n + np.arange(D)] = 1.0
         ub[ol:oF] = (Mlt[:, None, :, None] * op[None, :, None, :]).ravel()   # l_edtw, 0 where d does not run
+    if shares:
+        ub[oa:nv] = (c_u[:, None, None] * runs[None, :, :]).ravel()      # a_udw, 0 where d does not run
     if decided:
         ub[oyu:ou] = 1.0                                 # connection binaries
         if P.sizing != "free":
@@ -1197,6 +1329,8 @@ def build_model(inst: Instance, P: Params, scens: list[Scenario], *, edges: list
         offs["F"] = oF
     if shared_hp:
         offs["Z"], offs["H"] = oZ, oH
+    if shares:
+        offs["share"] = oa                               # ("a" is the key of theme 5's options, dcopt.heat.alternatives)
     return Model(cost, Amat, np.concatenate(lo), np.concatenate(hi), lb, ub, integrality, offs, E, ud, Wc,
                  tie_cost(inst, P, nv, oz) if P.tie_yen_m > 0 else None, Lekt if pipe else None)
 
@@ -1388,6 +1522,17 @@ def _start(m: Model, plan: Plan, objective: str, own_opt, P: Params) -> np.ndarr
         Z = dc_class_heat(m.ud, plan.assign, D, P.alpha)
         v[o["Z"]:o["Z"] + Z.size] = Z.ravel()
         v[o["H"]:o["H"] + D] = (Z @ m.ud.psi.T).max(axis=1) if D else 0.0
+    if "share" in o:                                 # waste_balance='hourly': each user's share of its peak
+        Wn = m.Wc.shape[2]
+        runs = m.Wc.sum(axis=1) > 0                                         # D x W
+        # a plan made without shares starts every user at its whole peak (the solver repairs or drops a
+        # start that asks a data center for more heat than it gives off)
+        allot = plan.allot if plan.allot is not None else np.tile((P.alpha * m.ud.peak)[:, None], (1, Wn))
+        a = np.zeros((U, D, Wn))
+        for u, d in enumerate(plan.assign):
+            if d >= 0:
+                a[u, d] = allot[u] * runs[d]
+        v[o["share"]:o["share"] + a.size] = a.ravel()
     if objective == "worst":
         v = np.r_[v, float(plan.net.min())]
     elif objective == "regret":
@@ -1448,6 +1593,8 @@ def solve(inst: Instance, P: Params, scens: list[Scenario], *, objective: str = 
         plan.loss_wt, plan.loss_net = pipe_losses(m.loss_ekt, y, links, m.Wc.sum(axis=1) > 0)
     if "H" in o:                                     # sizing='hourly', central: the shared central heat pumps
         plan.hp_central_mw = (dc_class_heat(m.ud, assign, D, P.alpha) @ m.ud.psi.T).max(axis=1) if D else np.zeros(0)
+    if "share" in o:                                 # waste_balance='hourly': each user's share of its peak
+        plan.allot = np.clip(xv[o["share"]:o["share"] + U * D * Wn].reshape(U, D, Wn), 0.0, None).sum(axis=1)
     return plan
 
 
@@ -1471,6 +1618,19 @@ def dc_class_heat(ud: UserData, assign: np.ndarray, D: int, alpha: float) -> np.
         if d >= 0:
             Z[d, ud.cls[u]] += alpha * ud.peak[u]
     return Z
+
+
+def design_hour_draw(plan: Plan) -> np.ndarray:
+    """D x W x sets (waste_balance='hourly'): MW of waste heat the users of each data center draw in an
+    hour in which every class of the set draws its whole share of the peak. The model keeps it within the
+    heat the data center gives off, plan.W[:, 0, :] / HOURS[0]."""
+    ud = plan.ud
+    if ud.on is None or plan.allot is None:
+        raise ValueError("design_hour_draw needs a plan made with waste_balance='hourly'")
+    out = np.zeros((plan.inst.D, len(plan.scens), ud.on.shape[0]))
+    for u in plan.connected:
+        out[int(plan.assign[u])] += ud.rho[u] * np.outer(plan.allot[u], ud.on[:, ud.cls[u]])
+    return out
 
 
 def link_design_loads(plan: Plan, ud: UserData | None = None) -> list[dict]:
@@ -1989,4 +2149,7 @@ def assumptions_table(P: Params) -> list[dict]:
                                       "its users' hourly peaks"))]
         rows += [(f"class_{c}", f"時刻別の形：{c}", f"Hourly profile: {c}", "", "", basis)
                  for c, (_, basis) in dsg.CLASSES.items()]
+        if P.waste_balance == "hourly":
+            rows += [("waste_balance", "排熱の時刻ごとの収支", "Waste heat hour by hour",
+                      "whole peak" if P.firm_peak else "share of the peak", "", WASTE_HOURLY_BASIS)]
     return [{"key": a, "ja": b, "en": c, "value": v, "unit": u, "basis": bs} for a, b, c, v, u, bs in rows]

@@ -1,6 +1,4 @@
 """Model v3, step B: pipes and the central heat pump sized on design hours (Params.sizing='hourly')."""
-from calendar import monthrange
-
 import numpy as np
 import pytest
 
@@ -8,44 +6,13 @@ from dcopt.heat import design, hourly
 from dcopt.heat.network import (PEAK_FACTOR, Params, _start, build_model, evaluate, link_design_loads, smallest_size,
                                 solve, solve_kernel, user_data)
 
-from synthetic import SCENS, instance, small_shared
+from synthetic import SCENS, instance, small_shared, synthetic_hours, two_users
 
 EXACT = dict(mip_rel_gap=0.0, time_limit=60)
 
 
-def synthetic_hours(years=(2001, 2002)) -> hourly.Hours:
-    """Two made-up winters: a daily temperature wave (coldest at 02:00), a three-day cold spell in
-    January and snow on every fifth day from 12:00 to 18:00."""
-    rows = [(y, m, d, h) for y in range(years[0], years[1] + 1) for m in hourly.MONTHS
-            for d in range(1, monthrange(y, m)[1] + 1) for h in range(1, 25)]
-    a = np.array(rows)
-    clock = a[:, 3] % 24
-    base = {1: -4.0, 2: -3.5, 3: 0.0, 11: 4.0, 12: -1.0}
-    t = np.array([base[m] for m in a[:, 1]]) + 4.0 * np.cos(2 * np.pi * (clock - 14) / 24)
-    t = t - 8.0 * ((a[:, 1] == 1) & (a[:, 2] >= 10) & (a[:, 2] <= 12))
-    snow = 2.0 * ((a[:, 2] % 5 == 0) & (clock >= 12) & (clock <= 18))
-    return hourly.Hours(a[:, 0], a[:, 1], a[:, 2], a[:, 3], t, snow / 2, snow > 0, snow,
-                        np.full(len(a), 3.0), np.zeros(len(a)), 0)
-
-
-@pytest.fixture
-def hours(monkeypatch):
-    hrs = synthetic_hours()
-    monkeypatch.setattr(design, "load_hours", lambda years=None: hrs)
-    design.design_hours.cache_clear()
-    yield hrs
-    design.design_hours.cache_clear()
-
-
 def hourly_params(**kw):
     return Params(sizing="hourly", **{**EXACT, **kw})
-
-
-def two_users(it=3.0, gh=3000.0, school=1500.0):
-    """A data center, a greenhouse 500 m away and a school 200 m beyond it: the first link carries both
-    users' heat. The greenhouse heats from 17:00 to 07:00, the school from 08:00 to 16:00."""
-    return instance([(0, 0)], [("gh", "greenhouse", (500, 0), gh), ("school", "school", (700, 0), school)],
-                    it=[{"low": it, "high": it}])
 
 
 # --------------------------------------------------------------------------------------------- data

@@ -39,6 +39,14 @@ be that largest one, whatever the F >= 0, so the model needs a row for those hou
 row that takes, class by class, the largest of the merged hours (a load at least as large as any
 of them: the rows stay on the safe side).
 
+Shares of the peak (model v3, step C). When a data center gives off less heat in an hour than its
+users would draw, each user gets a share pi of its peak from the network and its own boiler covers
+the rest. Two things are read from the same hourly loads. `capped_energy`: the part of a month's
+heat that a load capped at pi x its peak still adds up to, sum_h min(psi_h, pi) / sum_h psi_h.
+DesignHours.on: the largest sets of classes that draw heat in the same hour; in such an hour every
+user of these classes may draw its whole share, so the shares of each set must fit in the heat the
+data center gives off.
+
 Run  `uv run python -m dcopt.heat.design` prints the design temperature, each class's peak against
      v2's and the design hours.
 """
@@ -110,6 +118,10 @@ SNOW_DESIGN_W_M2 = 250.0    # design output of road heating in central Hokkaido 
 # classes whose peak is a design output rather than the energy spread over the hours: MW per MWh/yr
 FIXED_PEAK = {"snow": SNOW_DESIGN_W_M2 / 1e6 / SNOW_MWH_PER_M2}
 MAX_HOURS = 64              # design-hour rows per pipe before neighbouring hours are merged
+# shares of a user's peak at which `capped_energy` reads the heat a capped load still gets (step C);
+# the model joins these points by straight lines, which lie on or under the true curve
+SHARE_GRID = (0.0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+ON_TOL = 1e-9               # a class draws heat in an hour when its load is above this share of its peak
 
 
 def _months_share(profile: str) -> float:
@@ -251,6 +263,8 @@ class DesignHours:
     n_record: int                     # hours in the record
     n_hull: int                       # hours on the upper hull before any merging
     years: tuple[int, int]
+    on: np.ndarray | None = None      # sets x classes (0/1): the largest sets of classes that draw heat in
+                                      # the same hour of the record (step C)
 
     @property
     def exact(self) -> bool:
@@ -269,12 +283,50 @@ def design_hours(classes: tuple[str, ...], alpha: float = 1.0, design_pct: float
     peak = loads.max(axis=0) if cls else np.zeros(0)
     psi = np.minimum(np.divide(loads, alpha * peak, out=np.zeros_like(loads), where=peak > 0), 1.0)
     if not cls:
-        return DesignHours((), {}, np.zeros((1, 0)), (("any hour",),), t_cap, hrs.n, 1, years)
+        return DesignHours((), {}, np.zeros((1, 0)), (("any hour",),), t_cap, hrs.n, 1, years, np.ones((1, 0)))
     hull = upper_hull(psi)
     rows_psi, groups = merge_hours(psi[hull], max_hours)
     rows = tuple(tuple(hrs.label(int(hull[i])) for i in g) for g in groups)
     return DesignHours(cls, {c: float(p) for c, p in zip(cls, peak)}, rows_psi, rows, t_cap, hrs.n,
-                       len(hull), years)
+                       len(hull), years, largest_sets(psi > ON_TOL))
+
+
+def largest_sets(on: np.ndarray) -> np.ndarray:
+    """The rows of a 0/1 matrix that are not inside another row: of the sets of classes that draw heat
+    in the same hour, the largest ones (sets x classes, 0/1, in a fixed order)."""
+    sets = np.unique(np.asarray(on, bool), axis=0)
+    keep = [i for i, a in enumerate(sets)
+            if not any(j != i and (b >= a).all() for j, b in enumerate(sets))]
+    return sets[keep][::-1].astype(float)
+
+
+@lru_cache(maxsize=16)
+def capped_energy(classes: tuple[str, ...], alpha: float = 1.0, design_pct: float | None = DESIGN_PCT,
+                  years: tuple[int, int] = YEARS) -> dict[str, np.ndarray]:
+    """Step C. For each hourly class, (kept months) x (SHARE_GRID): the part of the month's heat that
+    a user of the class still gets when its draw is capped at pi x its sized peak (alpha x its peak),
+    for every pi of SHARE_GRID: sum_h min(psi_h, pi) / sum_h psi_h over the hours of the month in the
+    record, with psi_h the load as a share of the sized peak. It is 0 at pi = 0, grows more and more
+    slowly, and is 1 at pi = 1 when alpha = 1. A month in which the class draws nothing on the record
+    is a row of nan."""
+    hrs = load_hours(years)
+    t_cap = design_temperature(hrs, design_pct) if design_pct is not None else None
+    grid = np.array(SHARE_GRID)
+    out = {}
+    for c in classes:
+        if c == FLAT:
+            continue
+        load = class_load(hrs, c, t_cap)
+        peak = float(load.max())
+        share = load / (alpha * peak) if peak > 0 else np.zeros_like(load)
+        rows = []
+        for m in MONTHS:
+            x = share[hrs.month == m]
+            total = float(x.sum())
+            rows.append(np.minimum(x[:, None], grid[None, :]).sum(axis=0) / total if total > 0
+                        else np.full(grid.size, np.nan))
+        out[c] = np.array(rows)
+    return out
 
 
 def v2_peak_per_mwh(kind: str) -> float:
