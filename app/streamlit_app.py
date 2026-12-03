@@ -22,22 +22,24 @@ def home() -> None:
         st.markdown("""
 | | テーマ | ページ |
 |---|---|---|
-| 1 | 排熱の導管網 | 排熱の導管網・アニメーション・提案書・気象年で試す |
+| 1 | 排熱の導管網 | 排熱の導管網・アニメーション・3D地図（試作）・提案書・気象年で試す |
 | 2 | 系統の受け入れ余地 | 系統の受け入れ余地（公開の試験系統で検証） |
 | 3 | 次のデータセンターの立地 | 立地（排熱の価値と系統への距離による最初のふるい分け） |
 | 4 | 時間ごとに見た再エネ利用 | 再エネの一致（北海道エリアの30分ごとの需給実績で数える） |
-| 5 | GXオーバーレイ | GXオーバーレイ（石狩の電力の現在地：再エネ・データセンター・道が電力申込済みの用地） |
+| 5 | 熱源の比較 | ページはまだありません：[説明の文書](https://github.com/ggnsjp/team-data-center/blob/main/docs/heat-alternatives.ja.md) |
+| | GXオーバーレイ | GXオーバーレイ（石狩の電力の現在地：再エネ・データセンター・道が電力申込済みの用地） |
 """)
     else:
         st.markdown("Optimization for data centers in Ishikari, Hokkaido")
         st.markdown("""
 | | Theme | Page |
 |---|---|---|
-| 1 | Waste-heat networks | Waste-heat network, Animation, Proposals, Weather years |
+| 1 | Waste-heat networks | Waste-heat network, Animation, 3D map (draft), Proposals, Weather years |
 | 2 | Grid hosting capacity | Grid hosting capacity (checked on benchmark systems) |
 | 3 | Siting the next data center | Siting (a first screen by heat value and distance to the grid) |
 | 4 | Renewable electricity, slot by slot | Renewable matching (counted on the area's 30-minute supply and demand records) |
-| 5 | The GX overlay | The GX overlay (Ishikari's power portfolio: renewables, data centers, the pre-filed plots) |
+| 5 | Heat sources compared | No page yet: [the document](https://github.com/ggnsjp/team-data-center/blob/main/docs/heat-alternatives.md) |
+| | The GX overlay | The GX overlay (Ishikari's power portfolio: renewables, data centers, the pre-filed plots) |
 """)
 
 
