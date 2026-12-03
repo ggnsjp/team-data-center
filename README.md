@@ -12,7 +12,7 @@
 
 This project started at [Hack × Hokkaido Build Week 2026](https://www.hackhokkaido.com/), an AI build week in Sapporo (23–27 November 2026) [1]. There, international engineers and people from Hokkaido build prototypes for Hokkaido's problems from open data. Entries are public repositories under the MIT license.
 
-We took the idea starter **"Warm Ishikari"**: a matchmaker and calculator for data-center waste heat. It maps heat sources and possible users (greenhouses, aquaculture, snow melting, public baths) and estimates the heat available, the distance and the saving. It then drafts a one-page proposal for each promising pair, with every number either sourced or marked as an assumption. We treat the task as an optimization problem and extend it into four research themes. The team plans to continue the research after the event.
+We took the idea starter **"Warm Ishikari"**: a matchmaker and calculator for data-center waste heat. It maps heat sources and possible users (greenhouses, aquaculture, snow melting, public baths) and estimates the heat available, the distance and the saving. It then drafts a one-page proposal for each promising pair, with every number either sourced or marked as an assumption. We treat the task as an optimization problem and extend it into five research themes. The team plans to continue the research after the event.
 
 ## Why it matters
 
@@ -300,7 +300,7 @@ The app's *GX overlay* page renders this from `uv run python scripts/export_gx_z
 
 ## How it works
 
-Each theme has its own data, model and output. The first diagram shows how the four connect; the others show one theme each.
+Each theme has its own data, model and output. The first diagram shows how the five connect; the others show one theme each.
 
 ```mermaid
 flowchart LR
@@ -308,13 +308,15 @@ flowchart LR
   T2["2. Grid hosting capacity<br/>how much load a bus can take"]
   T3["3. Siting<br/>where the next data center goes"]
   T4["4. Renewable matching<br/>how renewable the electricity is"]
+  T5["5. Heat sources compared<br/>the network or a heat pump in each building"]
   T1 -->|"value of the heat at a site"| T3
   T2 -.->|"room at a connection point"| T3
   T4 -.->|"renewable output left over"| T3
   T1 -.->|"fuel replaced by waste heat"| T4
+  T1 -->|"users, demand and the network model"| T5
 ```
 
-Solid arrow: in the code today. The heat value that theme 1 gives for a site is what theme 3 ranks sites by. Dotted arrows: planned links. The hosting capacity of theme 2 becomes the room at a connection point once there is a network model of the area; theme 4 can tell where and when renewable output is left over, and can set the fuel that waste heat replaces next to the electricity a data center uses.
+Solid arrows: in the code today. The heat value that theme 1 gives for a site is what theme 3 ranks sites by. Theme 5 solves theme 1's own model, with its users and demand, and adds each user's own heat pump as a choice. Dotted arrows: planned links. The hosting capacity of theme 2 becomes the room at a connection point once there is a network model of the area; theme 4 can tell where and when renewable output is left over, and can set the fuel that waste heat replaces next to the electricity a data center uses.
 
 ### Theme 1: waste-heat network
 
@@ -390,6 +392,24 @@ flowchart LR
 - *Counting.* The contract delivers the area's solar and wind shape scaled to the volume bought. By the year: energy bought over energy used. By the slot: the part generated in the same 30 minutes.
 - *On the grid.* A replay of the published slots: an added load first uses output that was being curtailed and thermal plants cover the rest; added solar and wind first turn thermal plants down to a floor and are curtailed beyond it.
 - *Cheapest portfolio.* A linear program over the 17,520 slots of a year chooses the solar and wind volumes and the battery for a target share of matched energy [68–71].
+
+### Theme 5: heat sources compared
+
+```mermaid
+flowchart LR
+  T1IN["Theme 1<br/>users, demand, scenarios<br/>and the network model"] --> CH["Choice model (MILP)<br/>each user takes the network,<br/>its own heat pump or kerosene"]
+  HP["Heat-pump performance<br/>the rule of theme 1 or<br/>two field measurements"] --> CH
+  TAR["Electricity tariffs<br/>energy price and<br/>basic charge"] --> CH
+  BH["Boreholes<br/>heat per metre and cost"] --> CH
+  CH --> KS["Kernel search of theme 1<br/>(HiGHS)"]
+  KS --> VAL["What the network adds<br/>to the best the users<br/>can do without it"]
+  VAL --> OUT["README figure<br/>and document"]
+```
+
+- *Choice.* Each of theme 1's 50 candidate users takes the network, its own air-source or ground-source heat pump, or stays on kerosene. Theme 1's model stays as it is; theme 5 adds one binary per user and kind of heat pump, and one row per user.
+- *Cases.* Three electricity tariffs (theme 1's price, the published energy price, and that price with the basic charge), each with two heat-pump performances (theme 1's rule, and the users' own heat pumps calibrated to two field measurements in Hokkaido).
+- *Comparison.* The network's value is the plan with every option minus the best the users can do with their own heat pumps alone. With the users' own heat pumps switched off, the solver finds theme 1's plan again.
+- *Scope.* Wells, steam from a power plant and hot water from a distant field are not in the model yet.
 
 ## Quick start
 
@@ -481,7 +501,7 @@ Add `--lang ja` for the Japanese versions; they need a Japanese font such as Not
 ## Repository layout
 
 ```
-src/dcopt/heat      theme 1: model v1 (v1.py), v2 (network.py), proposals (proposal.py), weather years (weather.py), live what-if knobs (whatif.py), pipe heat loss (loss.py), the plan as a graph (plangraph.py), exergy view (exergy.py), heat from the ground (ground.py), the business view (business.py)
+src/dcopt/heat      theme 1: model v1 (v1.py), v2 (network.py), proposals (proposal.py), weather years (weather.py), live what-if knobs (whatif.py), pipe heat loss (loss.py), the plan as a graph (plangraph.py), exergy view (exergy.py), heat from the ground (ground.py), the business view (business.py), design hours and hourly weather of model v3 (design.py, hourly.py); theme 5: heat sources compared (alternatives.py)
 src/dcopt/grid      theme 2: networks (cases.py), the lifted model the relaxations and the AC problem share (lifted.py), relaxations (relax.py), AC points (ac.py), brackets (hosting.py)
 src/dcopt/siting    theme 3: candidate sites (candidates.py), heat value (heat_value.py), grid distances (gridmap.py), location model (model.py)
 src/dcopt/matching  theme 4: area records (records.py), counting (score.py), replay of the records (system.py), cheapest portfolio (portfolio.py)
@@ -522,6 +542,7 @@ Checking results on large, realistic models may need a solver of that strength. 
 | 2. Grid hosting capacity | Clarabel [64] for the SDP and SOCP relaxations, and our own interior-point code for the AC points | A global solve of the non-convex AC problem as a cross-check of the bracket (`experiments/grid_global`) |
 | 3. Siting | HiGHS, for the heat value of every site and for the location model | The same values at the four best sites, and better plans at 17 of the 56 sites |
 | 4. Renewable matching | HiGHS: the linear program of one year in 26 to 44 s | The same result in 2 to 4 s |
+| 5. Heat sources compared | HiGHS with the kernel search of theme 1: every case of the first version in about 6 minutes on 32 threads; the plans come without a proof of optimality | Not tried yet |
 
 - **Checked with both solvers.** The test suite passes with `DCOPT_SOLVER=gurobi` as it does with HiGHS, and the exports give the same regional plan with either (93.8 M yen a year, 13 sites, the same pipes). Where two neighbouring data centers can serve a site at the same cost, the two solvers may break the tie differently, so a data center's list of partners can differ in a few entries.
 - **An optional tie-break.** With `Params.tie_yen_m` above zero (it is off by default; see [docs/data-sources.md](docs/data-sources.md)), a site that two data centers can serve at the same cost goes to the nearer one, whatever the solver. The solver tests check on small instances that HiGHS and Gurobi then give the same assignment and the same pipes. The published plan was made without it. On the regional model, switching it on (0.01 yen per metre per year, HiGHS) changed neither the value nor the pipes (93.8 M yen a year, 13 sites, 7.8 km), and a second run gave the same assignment (No. 1 serves 8 sites, ZED 5). The regional model has not yet been compared with Gurobi under the tie-break.
