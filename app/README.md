@@ -6,6 +6,7 @@ The Streamlit demo: `uv run streamlit run app/streamlit_app.py`. Every page has 
 |---|---|---|
 | Warm Ishikari | Model v1 for one data center: the optimized network against the top five pairs, with every assumption adjustable | `scripts/fetch_data.py --area ishikari` |
 | Warm Ishikari Map | The animated heat-network map (web/heat_story) | `scripts/export_heat_story.py` |
+| 3D map (draft) | The model v2 plans on a 3D map (CesiumJS) with GSI photos, terrain and buildings, and weather | `scripts/export_heat_network_v2.py`, then `scripts/export_map.py` (1-2 minutes the first time) |
 | Warm Ishikari Proposals | Pick a data center, see its five ranked partners, open a one-page proposal and its calculation sheet (download as HTML, print to PDF) | `scripts/export_proposals.py` (a few minutes) and, for the base map, `scripts/export_heat_story.py` |
 | Warm Ishikari Weather | The heat network against the daily weather of 1976-2025: the experiment's results, and the network re-optimized for one chosen year | `scripts/fetch_data.py --area ishikari`; the JMA years ship in `data/jma` (a missing one is downloaded when chosen; if that fails, the page shows the nearest year it has or the climate normals); for the results, `experiments/weather_years/run.py` |
 | Grid hosting capacity | Theme 2: how much added load a bus can take, as a bracket between a checked AC point and convex relaxations, on benchmark and built-in systems | nothing for the built-in systems; PGLib-OPF cases are downloaded on request |

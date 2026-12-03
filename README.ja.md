@@ -429,7 +429,7 @@ uv run pytest                                          # テスト（地図デ�
 
 **アプリ**（`uv run streamlit run app/streamlit_app.py`。各ページに必要なデータは [app/README.md](app/README.md)、英語）
 - サイドバーの言語の切り替え（日本語 / English）が、すべてのページに効きます。選んだ言語はURL（`?lang=`）に残ります。
-- 8つのページ：「排熱の導管網」（Warm Ishikari：1つのデータセンターのモデルv1。仮定はすべて変えられ、ライブ・シミュレーションもここにあります）、「アニメーション」（Warm Ishikari Map）、「提案書」（Warm Ishikari Proposals）、「気象年で試す」、「系統の受け入れ余地」、「立地」、「再エネの一致」、「GXオーバーレイ」。
+- 9つのページ：「排熱の導管網」（Warm Ishikari：1つのデータセンターのモデルv1。仮定はすべて変えられ、ライブ・シミュレーションもここにあります）、「アニメーション」（Warm Ishikari Map）、「3D地図（試作）」、「提案書」（Warm Ishikari Proposals）、「気象年で試す」、「系統の受け入れ余地」、「立地」、「再エネの一致」、「GXオーバーレイ」。
 
 **ライブ・シミュレーション（アプリのWarm Ishikariページ）**
 - もしもの条件を、日本語でも英語でも文章で入力できます（「電気料金を2倍にして」/ "double the electricity price"）。言語モデル（OpenAI互換のサービスなら何でも使えます。`LLM_API_KEY`・`LLM_BASE_URL`・`LLM_MODEL` で設定します。以前の設定の `CF_API_KEY` と `CARBONFORGE_BASE_URL` もそのまま使えます）がそれをページの設定値に当てはめ、決定的なモデルが計算し直し、言語モデルが結果を説明します。言語モデルは数値を計算しません。入力を選び、出力を説明するだけです。設定がなければ、欄の代わりに案内を表示します。

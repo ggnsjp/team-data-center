@@ -146,3 +146,16 @@ def test_a_failed_download_raises_instead_of_looking_like_a_missing_tile(monkeyp
     monkeypatch.setattr(export_map.requests, "get", lambda *a, **k: Resp(503))
     with pytest.raises(export_map.DownloadError):
         export_map.get("https://example/tile")
+
+
+def test_the_app_serves_the_map_as_a_component_from_out_map():
+    # a declared component has the app's origin; an inline components.html frame has none and Cesium's workers fail
+    comp = (ROOT / "app" / "map3d_component.py").read_text(encoding="utf-8")
+    page = (ROOT / "app" / "pages" / "9_3D_Map.py").read_text(encoding="utf-8")
+    nav = (ROOT / "app" / "streamlit_app.py").read_text(encoding="utf-8")
+    assert "declare_component" in comp and '"out" / "map" / "index.html"' in comp
+    assert "components.html" not in page and "map3d(" in page
+    assert 'st.Page("pages/9_3D_Map.py"' in nav
+    assert "scripts/export_map.py" in (ROOT / "deploy" / "prepare-data.sh").read_text(encoding="utf-8")
+    template = export_map.TEMPLATE.read_text(encoding="utf-8")
+    assert "streamlit:setFrameHeight" in template and "streamlit:componentReady" in template

@@ -431,7 +431,7 @@ downloads map data reads it.
 
 **The app** (`uv run streamlit run app/streamlit_app.py`; the data each page needs: [app/README.md](app/README.md))
 - One language switch in the sidebar (日本語 / English) sets every page; the choice is kept in the URL (`?lang=`).
-- Eight pages: *Waste-heat network* (Warm Ishikari: model v1 for one data center, every assumption adjustable, and the live simulation), *Animation* (Warm Ishikari Map), *Proposals* (Warm Ishikari Proposals), *Weather years*, *Grid hosting capacity*, *Siting*, *Renewable matching* and *GX overlay*.
+- Nine pages: *Waste-heat network* (Warm Ishikari: model v1 for one data center, every assumption adjustable, and the live simulation), *Animation* (Warm Ishikari Map), *3D map (draft)*, *Proposals* (Warm Ishikari Proposals), *Weather years*, *Grid hosting capacity*, *Siting*, *Renewable matching* and *GX overlay*.
 
 **Live simulation (the app's Warm Ishikari page)**
 - Type a what-if in either language ("電気料金を2倍にして" / "double the electricity price"); a language

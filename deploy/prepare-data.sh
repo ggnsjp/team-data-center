@@ -9,6 +9,8 @@ set -eu
 step() { echo; echo "== $*"; "$@"; }
 step python scripts/fetch_data.py --area ishikari
 step python scripts/export_heat_story.py
+step python scripts/export_heat_network_v2.py
+step python scripts/export_map.py
 step python scripts/export_gx_zone.py
 step python scripts/export_proposals.py
 step python scripts/export_siting.py

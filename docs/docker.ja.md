@@ -39,6 +39,8 @@ docker compose run --rm --entrypoint sh tools deploy/prepare-data.sh
 
 1つの手順だけを動かすこともできます。たとえば `docker compose run --rm tools scripts/export_siting.py` です。
 
+すでにデータのあるホストで3D地図のページだけを用意するには、2つの手順で足ります。`docker compose run --rm tools scripts/export_heat_network_v2.py` のあと `docker compose run --rm tools scripts/export_map.py` です（国土地理院の建物の形を最初に一度だけ `cache` ボリュームへダウンロードし（1〜2分）、`out/map/index.html` を書き出します）。データはページを開き直せば反映されます。作り直しや再起動が要るのは、新しいページのコードを入れるときだけです。
+
 **すでにデータのあるチェックアウトから写す場合。** そのチェックアウトの中で次を実行します。
 
 ```

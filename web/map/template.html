@@ -192,6 +192,15 @@ let wxMode = "normal", live = null;
 const $ = id => document.getElementById(id);
 const C = Cesium;
 
+// Inside the Streamlit app (app/pages/9_3D_Map.py serves this page as a component): ask for the frame's height
+// and give the page that height at once, because the frame starts 0 px tall and Cesium fails on a 0-px canvas.
+if (window.parent !== window) {
+  const send = (type, extra) => window.parent.postMessage({isStreamlitMessage: true, type, ...extra}, "*");
+  send("streamlit:componentReady", {apiVersion: 1});
+  send("streamlit:setFrameHeight", {height: 820});
+  document.documentElement.style.minHeight = document.body.style.minHeight = $("view").style.minHeight = "820px";
+}
+
 // ---------- viewer without Google or Cesium ion ----------
 if (location.protocol === "file:") {
   $("status").innerHTML = "This page must be served over http: Cesium's workers do not start from a file. " +
@@ -311,7 +320,9 @@ viewer.creditDisplay.addStaticCredit(satCredit);            // low-zoom photo ti
 scene.screenSpaceCameraController.maximumZoomDistance = 15000;
 const BOUNDS = {w: 141.18, e: 141.45, s: 43.04, n: 43.30, top: 15000};
 scene.preRender.addEventListener(() => {
-  const cam = viewer.camera, c = cam.positionCartographic;
+  const cam = viewer.camera;
+  if (!Number.isFinite(cam.position.x)) { goView("overview", false); return; }   // never render from a NaN camera
+  const c = cam.positionCartographic;
   const lon = C.Math.toDegrees(c.longitude), lat = C.Math.toDegrees(c.latitude);
   const cl = C.Math.clamp(lon, BOUNDS.w, BOUNDS.e), ct = C.Math.clamp(lat, BOUNDS.s, BOUNDS.n), h = Math.min(c.height, BOUNDS.top);
   if (cl !== lon || ct !== lat || h !== c.height)
@@ -342,7 +353,7 @@ function goView(name, fly = true) {
   const v = VIEWS[name](), range = Math.max(v.min || 0, v.sphere.radius * v.k);
   // keep the network centred in the part of the screen the panel does not cover: move the look-at point left
   const panelPx = innerWidth > 900 ? 350 : 0, h = C.Math.toRadians(v.heading);
-  const shift = 2 * range * Math.tan(viewer.camera.frustum.fov / 2) * (panelPx / 2) / innerWidth;
+  const shift = panelPx ? 2 * range * Math.tan(viewer.camera.frustum.fov / 2) * (panelPx / 2) / innerWidth : 0;  // 0 px wide at start inside the app
   const enu = C.Transforms.eastNorthUpToFixedFrame(v.sphere.center);
   const left = C.Matrix4.multiplyByPointAsVector(enu, new C.Cartesian3(-Math.cos(h) * shift, Math.sin(h) * shift, 0), new C.Cartesian3());
   const sphere = new C.BoundingSphere(C.Cartesian3.add(v.sphere.center, left, new C.Cartesian3()), v.sphere.radius);
@@ -790,7 +801,11 @@ if (q.has("hour")) $("hour").value = q.get("hour");
 if (q.get("fx") === "0") for (const id of ["t-snow", "t-cloud"]) $(id).checked = false;   // test switch
 if (LITE) $("t-cloud").checked = false;                  // clouds are the costliest effect
 
-if (!q.has("cam")) goView(q.get("view") || "overview", false);
+if (!q.has("cam")) {
+  goView(q.get("view") || "overview", false);
+  // inside the app the frame is 0 px wide at first: frame the network again once it has its size
+  if (!innerWidth) addEventListener("resize", () => goView(q.get("view") || "overview", false), {once: true});
+}
 drawPlan();
 render();
 if (q.get("wx") === "live") setMode("live");

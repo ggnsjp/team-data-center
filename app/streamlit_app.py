@@ -56,6 +56,7 @@ pages = [
             url_path="Warm_Ishikari"),
     st.Page("pages/2_Warm_Ishikari_Map.py", title=pick("アニメーション", "Animation"),
             url_path="Warm_Ishikari_Map"),
+    st.Page("pages/9_3D_Map.py", title=pick("3D地図（試作）", "3D map (draft)"), url_path="Map_3D"),
     st.Page("pages/3_Warm_Ishikari_Proposals.py", title=pick("提案書", "Proposals"),
             url_path="Warm_Ishikari_Proposals"),
     st.Page("pages/4_Warm_Ishikari_Weather.py", title=pick("気象年で試す", "Weather years"),

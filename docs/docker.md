@@ -32,6 +32,8 @@ docker compose run --rm --entrypoint sh tools deploy/prepare-data.sh
 
 A single step can be run on its own, for example `docker compose run --rm tools scripts/export_siting.py`.
 
+On a host that already has the data, the 3D map page needs only two steps: `docker compose run --rm tools scripts/export_heat_network_v2.py`, then `docker compose run --rm tools scripts/export_map.py` (it downloads GSI's building outlines once, 1-2 minutes, into the `cache` volume and writes `out/map/index.html`). The app picks it up on the next page load; no rebuild or restart is needed for the data, only for the new page code.
+
 **Copy them from a checkout that already has them.** Run this in that checkout:
 
 ```
