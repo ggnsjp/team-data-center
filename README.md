@@ -401,7 +401,7 @@ flowchart LR
   HP["Heat-pump performance<br/>the rule of theme 1 or<br/>two field measurements"] --> CH
   TAR["Electricity tariffs<br/>energy price and<br/>basic charge"] --> CH
   BH["Boreholes<br/>heat per metre and cost"] --> CH
-  CH --> KS["Kernel search of theme 1<br/>(HiGHS)"]
+  CH --> KS["Kernel search of theme 1<br/>(HiGHS / Gurobi)"]
   KS --> VAL["What the network adds<br/>to the best the users<br/>can do without it"]
   VAL --> OUT["README figure<br/>and document"]
 ```
@@ -542,7 +542,7 @@ Checking results on large, realistic models may need a solver of that strength. 
 | 2. Grid hosting capacity | Clarabel [64] for the SDP and SOCP relaxations, and our own interior-point code for the AC points | A global solve of the non-convex AC problem as a cross-check of the bracket (`experiments/grid_global`) |
 | 3. Siting | HiGHS, for the heat value of every site and for the location model | The same values at the four best sites, and better plans at 17 of the 56 sites |
 | 4. Renewable matching | HiGHS: the linear program of one year in 26 to 44 s | The same result in 2 to 4 s |
-| 5. Heat sources compared | HiGHS with the kernel search of theme 1: every case of the first version in about 6 minutes on 32 threads; the plans come without a proof of optimality | Not tried yet |
+| 5. Heat sources compared | HiGHS with the kernel search of theme 1: every case of the first version in about 6 minutes on 32 threads; the plans come without a proof of optimality | Every case in 45 s. The same plans in 4 of the 6 main cases, and slightly better ones in the other 2 (+0.2 and +0.3 M yen a year); still without a proof of optimality |
 
 - **Checked with both solvers.** The test suite passes with `DCOPT_SOLVER=gurobi` as it does with HiGHS, and the exports give the same regional plan with either (93.8 M yen a year, 13 sites, the same pipes). Where two neighbouring data centers can serve a site at the same cost, the two solvers may break the tie differently, so a data center's list of partners can differ in a few entries.
 - **An optional tie-break.** With `Params.tie_yen_m` above zero (it is off by default; see [docs/data-sources.md](docs/data-sources.md)), a site that two data centers can serve at the same cost goes to the nearer one, whatever the solver. The solver tests check on small instances that HiGHS and Gurobi then give the same assignment and the same pipes. The published plan was made without it. On the regional model, switching it on (0.01 yen per metre per year, HiGHS) changed neither the value nor the pipes (93.8 M yen a year, 13 sites, 7.8 km), and a second run gave the same assignment (No. 1 serves 8 sites, ZED 5). The regional model has not yet been compared with Gurobi under the tie-break.

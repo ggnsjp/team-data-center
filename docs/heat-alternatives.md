@@ -145,6 +145,8 @@ The main case is the full tariff with the field values. It is the tariff a high-
 
 One run on a 32-thread machine with HiGHS 1.16.0, at commit e766501, about 6 minutes (`results/heat_alternatives/20261129-164236`). All values are expected net benefits against kerosene over theme 1's four scenarios, in M yen a year, unless stated. As in theme 1, the kernel search's plans are not proven optimal. Their gaps against the LP bound are 4 to 17 % in 4.2, about as in theme 1, and larger where the values are small (up to 52 % in 4.5, 21 % in 4.6); `results.json` holds each.
 
+A second run with Gurobi 14.0.0 on the same machine, at commit ca120b9, took 45 s (`DCOPT_SOLVER=gurobi`; `results/heat_alternatives/20261203-210533`). It gives HiGHS's plans in every case but two of 4.2, where it finds slightly better ones: energy-rule, Both 140.1 instead of 139.9 (network's value 12.8; N / A / G / K 7 / 42 / 0 / 1; 5.2 km), and full-rule, Both 84.1 instead of 83.8 (network's value 23.8). The kernel's LP bounds are the same, so these plans are not proven optimal either. The tables keep the HiGHS run; no conclusion changes.
+
 ### 4.1 Theme 1 reproduced (E0)
 
 | | Net benefit | Users | Pipe km |
@@ -306,6 +308,7 @@ CO₂ is counted with Hokkaido Electric's standard-plan factor for all heat-pump
 
 ```
 uv run python experiments/heat_alternatives/run.py     # about 6 minutes on 32 threads with HiGHS
+DCOPT_SOLVER=gurobi uv run python experiments/heat_alternatives/run.py     # about 45 s with Gurobi
 ```
 
 It writes `results/heat_alternatives/<timestamp>/results.json` and `tables.md`, which hold the tables of section 4 and every user's numbers. The model is `src/dcopt/heat/alternatives.py`; `tests/test_alternatives.py` checks it on small cases.
