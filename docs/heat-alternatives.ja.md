@@ -145,6 +145,8 @@ $S$ は需要家、種類、シナリオごとの定数です。そのため、�
 
 32スレッドの計算機でHiGHS 1.16.0を使い、コミットe766501で1回計算しました。約6分です（`results/heat_alternatives/20261129-164236`）。特に断らない限り、値はテーマ1の4つのシナリオでの、灯油と比べた純便益の期待値で、単位は百万円/年です。テーマ1と同じく、カーネル探索の計画が最適だとは証明されていません。LPの上界との差は、4.2では4〜17 %でテーマ1と同程度です。値が小さい場合は大きく、4.5では最大52 %、4.6では21 %です。それぞれの値は `results.json` にあります。
 
+同じ計算機で、コミットca120b9のGurobi 14.0.0でも計算しました。45秒でした（`DCOPT_SOLVER=gurobi`、`results/heat_alternatives/20261203-210533`）。HiGHSと違う計画になったのは4.2の2ケースだけで、どちらもGurobiのほうがわずかに良い計画です。energy-ruleでは「両方」が139.9でなく140.1（導管網の価値12.8、N / A / G / K は 7 / 42 / 0 / 1、導管5.2 km）、full-ruleでは83.8でなく84.1（導管網の価値23.8）です。カーネルのLPの上界は同じなので、これらの計画も最適だとは証明されていません。表はHiGHSの計算のままで、結論は変わりません。
+
 ### 4.1 テーマ1の再現（E0）
 
 | | 純便益 | 需要家 | 導管 km |
@@ -306,6 +308,7 @@ CO₂は、テーマ1と同じく、ヒートポンプの電気すべてに北�
 
 ```
 uv run python experiments/heat_alternatives/run.py     # HiGHSで32スレッドなら約6分
+DCOPT_SOLVER=gurobi uv run python experiments/heat_alternatives/run.py     # Gurobiなら約45秒
 ```
 
 `results/heat_alternatives/<日時>/results.json` と `tables.md` に、第4節の表と、需要家ごとのすべての数値を書き出します。モデルは `src/dcopt/heat/alternatives.py`、テストは小さな例で確かめる `tests/test_alternatives.py` です。
