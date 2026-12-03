@@ -10,10 +10,12 @@ E1  Every candidate user takes the network, its own air-source or ground-source 
     demand) for two of the cases.
 
 Writes results/heat_alternatives/<timestamp>/results.json and tables.md (the tables of the docs page).
-About 6 minutes (345 s) on a 32-thread machine with HiGHS; like every kernel-search result of theme 1,
-the plans can move slightly with the solver, the machine and the number of threads.
+About 6 minutes (345 s) on a 32-thread machine with HiGHS, 45 s with Gurobi; like every kernel-search result
+of theme 1, the plans can move slightly with the solver, the machine and the number of threads. With Gurobi and
+--full-time 600, the full MILP after each kernel search proves every plan optimal (663 s on that machine).
 
-Run: uv run python experiments/heat_alternatives/run.py      (DCOPT_SOLVER=gurobi to solve with Gurobi)
+Run: uv run python experiments/heat_alternatives/run.py      (DCOPT_SOLVER=gurobi to solve with Gurobi;
+     add --full-time 600 for the proof)
 """
 from __future__ import annotations
 

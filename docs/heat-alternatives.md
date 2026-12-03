@@ -143,9 +143,22 @@ The main case is the full tariff with the field values. It is the tariff a high-
 
 ## 4. Results
 
-One run on a 32-thread machine with HiGHS 1.16.0, at commit e766501, about 6 minutes (`results/heat_alternatives/20261129-164236`). All values are expected net benefits against kerosene over theme 1's four scenarios, in M yen a year, unless stated. As in theme 1, the kernel search's plans are not proven optimal. Their gaps against the LP bound are 4 to 17 % in 4.2, about as in theme 1, and larger where the values are small (up to 52 % in 4.5, 21 % in 4.6); `results.json` holds each.
+One run on a 32-thread machine with HiGHS 1.16.0, at commit e766501, about 6 minutes (`results/heat_alternatives/20261129-164236`). All values are expected net benefits against kerosene over theme 1's four scenarios, in M yen a year, unless stated. As in theme 1, the kernel search alone does not prove its plans optimal. Their gaps against the LP bound are 4 to 17 % in 4.2, about as in theme 1, and larger where the values are small (up to 52 % in 4.5, 21 % in 4.6); `results.json` holds each. Gurobi's full MILP closes them (below).
 
-A second run with Gurobi 14.0.0 on the same machine, at commit ca120b9, took 45 s (`DCOPT_SOLVER=gurobi`; `results/heat_alternatives/20261203-210533`). It gives HiGHS's plans in every case but two of 4.2, where it finds slightly better ones: energy-rule, Both 140.1 instead of 139.9 (network's value 12.8; N / A / G / K 7 / 42 / 0 / 1; 5.2 km), and full-rule, Both 84.1 instead of 83.8 (network's value 23.8). The kernel's LP bounds are the same, so these plans are not proven optimal either. The tables keep the HiGHS run; no conclusion changes.
+Two more runs on the same machine use Gurobi 14.0.0 (`DCOPT_SOLVER=gurobi`):
+
+- **The kernel search alone**, at commit ca120b9: 45 s (`results/heat_alternatives/20261203-210533`). It finds HiGHS's plans in every case but two of 4.2, where its plans are slightly better.
+- **The kernel search, then the full MILP on every candidate link**, started from the kernel's plan, at commit f32dbc0: 663 s (`--full-time 600 --full-gap 1e-4`; `results/heat_alternatives/20261203-213250`). Gurobi proves every plan optimal. All 18 MILPs, for the network alone and for Both in the 9 cases of 4.2, 4.5 and 4.6, end optimal with gaps below 10⁻⁶. The longest takes 150 s.
+
+HiGHS's plans are optimal in 15 of the 18, and fall short in 3:
+
+| Case | HiGHS | Optimum | Short by | The optimal plan |
+|---|---|---|---|---|
+| 4.2 energy-rule, Both | 139.9 | 140.1 | 0.1 % | N / A / G / K 7 / 42 / 0 / 1, 5.2 km; network's value 12.8 |
+| 4.2 full-rule, Both | 83.8 | 84.1 | 0.4 % | 7 / 1 / 0 / 42 as in HiGHS's plan, with one network user swapped; 5.2 km; network's value 23.8 |
+| 4.5 theme1-rule, Network alone | 11.4 | 12.0 | 5.4 % | 13 users as in HiGHS's plan, with one swapped; 6.1 km |
+
+Gurobi's kernel search finds the first two; only the full MILP finds the third. The third is theme 1's own plan on today's facilities ([heat-business.md](heat-business.md)); its gap of 52 % to the LP bound came mostly from the bound. The tables keep the HiGHS run; no conclusion changes.
 
 ### 4.1 Theme 1 reproduced (E0)
 
@@ -291,7 +304,7 @@ CO₂ is counted with Hokkaido Electric's standard-plan factor for all heat-pump
 - **The basic charge is applied in full** to the design-day demand of every heat pump, as if each one set its building's contract demand. A building whose contract is set by other loads in summer would pay less; the tariff without the basic charge is the other bound.
 - **Boreholes are taken at one cost and one heat extraction.** Borehole fields need space, and their heat extraction varies with the ground: 40 W/m is a commonly quoted value with a wide range [3]. The unit cost of boreholes is the assumption of one Hokkaido project [2].
 - **Theme 1's caveats carry over.** About half of theme 1's heat goes to assumed sites, and demand, sizing and supply temperatures are assumptions.
-- **One run.** Like every kernel-search result of theme 1, the plans can move slightly with the machine and the number of threads, and they are not proven optimal (section 4).
+- **The tables are one run with HiGHS.** Like every kernel-search result of theme 1, its plans can move slightly with the machine and the number of threads. Gurobi proves the optimum of every case: HiGHS's plans reach it in 15 of the 18 MILPs and fall 0.1 to 5.4 % short in the other 3 (section 4). The proof covers the links the kernel search starts from (theme 1's standard candidate links, its seeded direct links and the published plan's links), not every possible link.
 
 ## 7. Next
 
@@ -309,6 +322,7 @@ CO₂ is counted with Hokkaido Electric's standard-plan factor for all heat-pump
 ```
 uv run python experiments/heat_alternatives/run.py     # about 6 minutes on 32 threads with HiGHS
 DCOPT_SOLVER=gurobi uv run python experiments/heat_alternatives/run.py     # about 45 s with Gurobi
+DCOPT_SOLVER=gurobi uv run python experiments/heat_alternatives/run.py --full-time 600     # with the proof: about 11 minutes
 ```
 
 It writes `results/heat_alternatives/<timestamp>/results.json` and `tables.md`, which hold the tables of section 4 and every user's numbers. The model is `src/dcopt/heat/alternatives.py`; `tests/test_alternatives.py` checks it on small cases.
