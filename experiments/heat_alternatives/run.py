@@ -10,10 +10,10 @@ E1  Every candidate user takes the network, its own air-source or ground-source 
     demand) for two of the cases.
 
 Writes results/heat_alternatives/<timestamp>/results.json and tables.md (the tables of the docs page).
-About half an hour on a 32-thread machine with HiGHS; like every kernel-search result of theme 1, the
-plans can move slightly with the machine and the number of threads.
+About 6 minutes (345 s) on a 32-thread machine with HiGHS; like every kernel-search result of theme 1,
+the plans can move slightly with the solver, the machine and the number of threads.
 
-Run: uv run python experiments/heat_alternatives/run.py
+Run: uv run python experiments/heat_alternatives/run.py      (DCOPT_SOLVER=gurobi to solve with Gurobi)
 """
 from __future__ import annotations
 
@@ -30,7 +30,15 @@ import numpy as np
 from dcopt.common import provenance
 from dcopt.common.geo import use_overpass_mirror
 from dcopt.heat import alternatives as al
-from dcopt.heat.network import Instance, Params, build_instance, default_scenarios, ishikari_sources, seeded_plan
+from dcopt.heat.network import (
+    Instance,
+    Params,
+    build_instance,
+    default_scenarios,
+    ishikari_sources,
+    seeded_plan,
+    solver_name,
+)
 from dcopt.heat.v1 import ishikari_sites
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -182,6 +190,15 @@ def tables(res: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def solver_label(P: Params) -> str:
+    """The solver the run used, for the provenance block: Params.solver or DCOPT_SOLVER (as the model
+    code reads it), with gurobipy's version when it is Gurobi."""
+    if solver_name(P) == "gurobi":
+        import gurobipy as gp
+        return "gurobi " + ".".join(str(v) for v in gp.gurobi.version())
+    return P.solver or "highs (default)"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Theme 5: the network against each user's own heat pump.")
     ap.add_argument("--time-limit", type=float, default=60.0, help="seconds per MILP (theme 1 uses 60)")
@@ -239,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
                      "scenarios": [{"key": s.key, "prob": s.prob, "kerosene_yen_l": s.kerosene_yen_l, "it": s.it_level}
                                    for s in scens], "time_limit": args.time_limit}
     res["seconds"] = round(time.perf_counter() - t0)
-    res["provenance"] = provenance.stamp(solver=P.solver or "highs (default)")
+    res["provenance"] = provenance.stamp(solver=solver_label(P))
     out = OUT / stamp
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(plain(res), indent=1, ensure_ascii=False), encoding="utf-8")
