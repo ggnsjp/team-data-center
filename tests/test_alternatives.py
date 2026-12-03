@@ -77,6 +77,22 @@ def test_without_options_it_is_theme_1(make):
     assert (m1.A != m0.A).nnz == 0 and np.array_equal(m1.cost, m0.cost)
 
 
+@pytest.mark.parametrize("make", [tiny, small_two_dc])
+def test_full_step_is_never_worse_and_tightens_the_bound(make):
+    """Step 3, as in theme 1's solve_kernel: the full choice MILP on every candidate link, warm-started
+    from the kernel's plan. Never worse than the kernel's plan, and its bound is at most the LP's."""
+    inst, P = make(), Params(time_limit=30)
+    s = al.Setting()
+    kernel_only = al.solve_choice_kernel(inst, P, SCENS, s)
+    full = al.solve_choice_kernel(inst, P, SCENS, s, full_time=30, full_rel_gap=1e-6)
+    assert kernel_only.kernel["full_gap"] is None and kernel_only.kernel["full_status"] is None
+    assert full.expected_net >= kernel_only.expected_net - 1e-6
+    assert full.kernel["kernel_value"] == pytest.approx(kernel_only.expected_net, abs=1.0)
+    assert full.kernel["bound"] <= kernel_only.kernel["bound"] + 1e-6
+    assert full.kernel["gap"] <= kernel_only.kernel["gap"] + 1e-9
+    assert full.kernel["full_gap"] is not None and full.kernel["full_gap"] <= 1e-4    # small cases: solved
+
+
 def test_basic_charge_costs_each_connection_its_heat_pumps_peak():
     inst, P = tiny(), Params(time_limit=30)
     ref = solve(inst, P, SCENS)

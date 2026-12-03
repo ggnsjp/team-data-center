@@ -10,10 +10,12 @@ E1  Every candidate user takes the network, its own air-source or ground-source 
     demand) for two of the cases.
 
 Writes results/heat_alternatives/<timestamp>/results.json and tables.md (the tables of the docs page).
-About 6 minutes (345 s) on a 32-thread machine with HiGHS; like every kernel-search result of theme 1,
-the plans can move slightly with the solver, the machine and the number of threads.
+About 6 minutes (345 s) on a 32-thread machine with HiGHS, 45 s with Gurobi; like every kernel-search result
+of theme 1, the plans can move slightly with the solver, the machine and the number of threads. With Gurobi and
+--full-time 600, the full MILP after each kernel search proves every plan optimal (663 s on that machine).
 
-Run: uv run python experiments/heat_alternatives/run.py      (DCOPT_SOLVER=gurobi to solve with Gurobi)
+Run: uv run python experiments/heat_alternatives/run.py      (DCOPT_SOLVER=gurobi to solve with Gurobi;
+     add --full-time 600 for the proof)
 """
 from __future__ import annotations
 
@@ -108,13 +110,16 @@ def heat_cost(cp: al.ChoicePlan, users: list[int]) -> dict:
     return out
 
 
-def run_case(inst, P, scens, s: al.Setting, published, extra, p) -> dict:
+def run_case(inst, P, scens, s: al.Setting, published, extra, p, full_time: float = 0.0,
+             full_gap: float | None = None) -> dict:
     t0 = time.perf_counter()
     start = al.start_from(published, inst, P, s)
     kept = al.solve_choice(inst, P, scens, s, edges=published.E, fix={**published.build(), "a": start.a},
                            design_peak=published.ud.peak)
-    net_only = al.solve_choice_kernel(inst, P, scens, replace(s, options=()), extra_edges=extra, start=published)
-    both = al.solve_choice_kernel(inst, P, scens, s, extra_edges=extra, start=start)
+    full = {"full_time": full_time, "full_rel_gap": full_gap}
+    net_only = al.solve_choice_kernel(inst, P, scens, replace(s, options=()), extra_edges=extra, start=published,
+                                      **full)
+    both = al.solve_choice_kernel(inst, P, scens, s, extra_edges=extra, start=start, **full)
     own_total, own_choice = al.standalone_only(both.opts, p)
     users = published.connected
     return {
@@ -190,6 +195,16 @@ def tables(res: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def proof(c: dict) -> str:
+    """The full MILP's gap for the network alone and for both, when it ran."""
+    parts = []
+    for k in ("network_only", "both"):
+        kn = c[k].get("kernel") or {}
+        if kn.get("full_gap") is not None:
+            parts.append(f"{k} full gap {kn['full_gap']:.3%} in {kn['full_seconds']:.0f} s")
+    return ("; " + ", ".join(parts)) if parts else ""
+
+
 def solver_label(P: Params) -> str:
     """The solver the run used, for the provenance block: Params.solver or DCOPT_SOLVER (as the model
     code reads it), with gurobipy's version when it is Gurobi."""
@@ -202,6 +217,11 @@ def solver_label(P: Params) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Theme 5: the network against each user's own heat pump.")
     ap.add_argument("--time-limit", type=float, default=60.0, help="seconds per MILP (theme 1 uses 60)")
+    ap.add_argument("--full-time", type=float, default=0.0,
+                    help="seconds for the full MILP on every candidate link after each kernel search of E1, "
+                         "today and sizing, warm-started from its plan (0: off, as published)")
+    ap.add_argument("--full-gap", type=float, default=1e-4,
+                    help="relative gap for that full MILP (1e-4, as theme 1's proofs with Gurobi)")
     args = ap.parse_args(argv)
     use_overpass_mirror()
     t0 = time.perf_counter()
@@ -223,38 +243,41 @@ def main(argv: list[str] | None = None) -> int:
     print(f"E0: published {published.expected_net / 1e6:.2f}, theme 5 solver {again.expected_net / 1e6:.2f}", flush=True)
     extra = sorted(set(links) | {(a, b) for a, b, _, _ in published.built})
 
+    full = (args.full_time, args.full_gap)
     res["E1"] = {}
     for tk in TARIFF_KEYS:
         for hk in PERF_KEYS:
-            c = run_case(inst, P, scens, al.Setting(tariff=tk, performance=hk), published, extra, p)
+            c = run_case(inst, P, scens, al.Setting(tariff=tk, performance=hk), published, extra, p, *full)
             res["E1"][f"{tk}-{hk}"] = c
             b = c["both"]
             print(f"E1 {tk}-{hk}: network alone {c['network_only']['expected_net_m']:.1f}, own alone "
                   f"{c['options_only']['expected_net_m']:.1f}, both {b['expected_net_m']:.1f} {b['counts']} "
-                  f"({c['seconds']:.0f} s)", flush=True)
+                  f"({c['seconds']:.0f} s){proof(c)}", flush=True)
 
     inst_t = today(inst)
     published_t = al.solve_choice_kernel(inst_t, P, scens, al.Setting(tariff="theme1", options=()), extra_edges=links).plan
     extra_t = sorted(set(links) | {(a, b) for a, b, _, _ in published_t.built})
     res["today"] = {}
     for tk, hk in TODAY_CASES:
-        c = run_case(inst_t, P, scens, al.Setting(tariff=tk, performance=hk), published_t, extra_t, p)
+        c = run_case(inst_t, P, scens, al.Setting(tariff=tk, performance=hk), published_t, extra_t, p, *full)
         res["today"][f"{tk}-{hk}"] = c
         print(f"today {tk}-{hk}: network alone {c['network_only']['expected_net_m']:.1f}, both "
-              f"{c['both']['expected_net_m']:.1f} {c['both']['counts']}", flush=True)
+              f"{c['both']['expected_net_m']:.1f} {c['both']['counts']}{proof(c)}", flush=True)
 
     res["sizing"] = {}
     for (tk, hk), alpha in SIZING_CASES:
-        c = run_case(inst, replace(P, alpha=alpha), scens, al.Setting(tariff=tk, performance=hk), published, extra, p)
+        c = run_case(inst, replace(P, alpha=alpha), scens, al.Setting(tariff=tk, performance=hk), published, extra, p,
+                     *full)
         res["sizing"][f"{tk}-{hk}-alpha{alpha:g}"] = c
         print(f"sizing {tk}-{hk} alpha {alpha:g}: network alone {c['network_only']['expected_net_m']:.1f}, both "
-              f"{c['both']['expected_net_m']:.1f} {c['both']['counts']}", flush=True)
+              f"{c['both']['expected_net_m']:.1f} {c['both']['counts']}{proof(c)}", flush=True)
 
     res["inputs"] = {"tariffs": {k: vars(v) for k, v in al.TARIFFS.items()},
                      "performance": {k: vars(v) for k, v in al.PERFORMANCE.items()},
                      "setting_defaults": vars(al.Setting()), "cop_table": al.cop_table(P),
                      "scenarios": [{"key": s.key, "prob": s.prob, "kerosene_yen_l": s.kerosene_yen_l, "it": s.it_level}
-                                   for s in scens], "time_limit": args.time_limit}
+                                   for s in scens], "time_limit": args.time_limit,
+                     "full_time": args.full_time, "full_gap": args.full_gap}
     res["seconds"] = round(time.perf_counter() - t0)
     res["provenance"] = provenance.stamp(solver=solver_label(P))
     out = OUT / stamp

@@ -453,12 +453,15 @@ def solve_choice(inst: Instance, P: Params, scens: list[Scenario], setting: Sett
 
 def solve_choice_kernel(inst: Instance, P: Params, scens: list[Scenario], setting: Setting, *,
                         extra_edges: list[tuple[int, int]] | None = None, kernel_time: float | None = None,
+                        full_time: float | None = 0.0, full_rel_gap: float | None = None,
                         threshold: float = 1e-6, off: tuple | list = (),
                         start: ChoicePlan | Plan | None = None) -> ChoicePlan:
-    """Theme 1's LP-guided kernel search (network.solve_kernel, without the optional full-MILP step) on
-    the choice model: the LP relaxation on every candidate link bounds the optimum; the MILP runs on the
-    links the LP uses plus `extra_edges`. With no options, no basic charge and no start, it repeats
-    theme 1's solve_kernel exactly."""
+    """Theme 1's LP-guided kernel search (network.solve_kernel) on the choice model. 1) The LP relaxation
+    on every candidate link bounds the optimum. 2) The MILP runs on the links the LP uses plus
+    `extra_edges`. 3) Optionally (full_time > 0, or None for P.time_limit) the full choice MILP on every
+    candidate link, warm-started from that plan, to the relative gap `full_rel_gap` (P.mip_rel_gap if
+    None): a better plan and a tighter bound, never worse than step 2. With no options, no basic charge,
+    no start and no step 3, it repeats theme 1's solve_kernel exactly."""
     t0 = time.perf_counter()
     Pt = setting.params(P)
     extra = {e for e in (extra_edges or []) if np.isfinite(inst.dist[e])}
@@ -472,9 +475,22 @@ def solve_choice_kernel(inst: Instance, P: Params, scens: list[Scenario], settin
     kernel = [e for e, v in zip(cm.m.E, ysum) if v > threshold or e in extra]
     Pk = replace(P, time_limit=kernel_time if kernel_time is not None else P.time_limit)
     best = solve_choice(inst, Pk, scens, setting, edges=kernel, off=off, start=start)
+    first_value, first_seconds = best.expected_net, best.seconds
+    bound, full = lp_bound, None
+    if full_time is None or full_time > 0:
+        Pf = replace(P, time_limit=full_time if full_time is not None else P.time_limit,
+                     mip_rel_gap=full_rel_gap if full_rel_gap is not None else P.mip_rel_gap)
+        full = solve_choice(inst, Pf, scens, setting, edges=list(cm.m.E), off=off, start=best)
+        bound = min(bound, full.plan.dual_bound)
+        if full.expected_net >= first_value - 1e-6:
+            best = full
     value = best.expected_net
-    best.kernel = {"links": len(kernel), "of": len(cm.m.E), "kernel_value": value, "kernel_seconds": best.seconds,
-                   "bound": lp_bound, "gap": (lp_bound - value) / max(abs(lp_bound), 1e-9), "full_gap": None}
+    best.kernel = {"links": len(kernel), "of": len(cm.m.E), "kernel_value": first_value,
+                   "kernel_seconds": first_seconds, "bound": bound,
+                   "gap": (bound - value) / max(abs(bound), 1e-9),
+                   "full_gap": full.gap if full is not None else None,
+                   "full_status": full.status if full is not None else None,
+                   "full_seconds": full.seconds if full is not None else None}
     best.seconds = time.perf_counter() - t0
     return best
 
