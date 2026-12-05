@@ -4,10 +4,15 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
+from streamlit.components.lib.local_component_registry import LocalComponentRegistry
+from streamlit.components.v1 import component_registry
+from streamlit.testing.v1 import AppTest
 
 from dcopt.common import mvt
 
@@ -159,3 +164,30 @@ def test_the_app_serves_the_map_as_a_component_from_out_map():
     assert "scripts/export_map.py" in (ROOT / "deploy" / "prepare-data.sh").read_text(encoding="utf-8")
     template = export_map.TEMPLATE.read_text(encoding="utf-8")
     assert "streamlit:setFrameHeight" in template and "streamlit:componentReady" in template
+
+
+@pytest.mark.parametrize("built", [False, True])
+def test_the_page_with_and_without_the_map(monkeypatch, tmp_path, built):
+    # a fresh clone has no out/map until scripts/export_map.py has run: the page must say so, not stop on
+    # Streamlit's check that a component's directory exists
+    app = tmp_path / "app"                                    # a copy, so that PAGE points into tmp_path
+    (app / "pages").mkdir(parents=True)
+    for f in ("map3d_component.py", "pages/9_3D_Map.py"):
+        (app / f).write_text((ROOT / "app" / f).read_text(encoding="utf-8"), encoding="utf-8")
+    if built:
+        (tmp_path / "out" / "map").mkdir(parents=True)
+        (tmp_path / "out" / "map" / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(app))
+    monkeypatch.delitem(sys.modules, "map3d_component", raising=False)
+    registry = LocalComponentRegistry()                       # AppTest's own is a mock that checks nothing
+    monkeypatch.setattr(component_registry, "get_instance", lambda: SimpleNamespace(component_registry=registry))
+    try:
+        at = AppTest.from_file(str(app / "pages" / "9_3D_Map.py"), default_timeout=30).run()
+    finally:
+        sys.modules.pop("map3d_component", None)              # the copy, not the app's own module
+    assert not at.exception
+    served = registry.get_component_path("map3d_component.heatx_map_3d")
+    if built:
+        assert not at.warning and served == str(tmp_path / "out" / "map")
+    else:
+        assert at.warning and "scripts/export_map.py" in at.code[0].value and served is None
